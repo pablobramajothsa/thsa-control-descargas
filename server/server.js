@@ -1,5 +1,5 @@
 /**
- * Servidor del Control de Descargas: recalcula el control cada N minutos leyendo los QVD y sirve la app y la API.
+ * Servidor del Control de Descargas: recalcula el control cada N minutos leyendo Oracle (ALG) y MySQL (logística) y sirve la app y la API.
  * Ingreso con Microsoft o con contraseña según el estándar SSO THSA (mismo esquema que ALG CORE).
  *
  *   GET  /api/salud              sin sesión: para el monitoreo y el instalador
@@ -21,10 +21,11 @@ import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import { cfg as entraCfg } from './services/entraId.js';
 import { calcularControl, fichaDe } from './lib/control.js';
+import { infoBases } from './lib/bases.js';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const MIN_ENTRE_RECALCULOS_MS = 2 * 60 * 1000;
 
 let resultado = null;      // último cálculo completo
@@ -39,6 +40,13 @@ async function recalcular() {
     console.log('Recalculando control…');
     try {
       const r = await calcularControl(config);
+      // Si una base no respondió, se conserva el cálculo anterior completo en lugar de mostrar el control a medias.
+      const fallidas = Object.entries(r.fuentes).filter(([, f]) => f.error).map(([n]) => n);
+      if (fallidas.length && resultado && !Object.values(resultado.fuentes).some((f) => f.error)) {
+        ultimoError = `No se pudo leer ${fallidas.join(', ')}. Se siguen mostrando los datos del cálculo anterior.`;
+        console.warn(ultimoError, r.avisos.join(' | '));
+        return;
+      }
       resultado = r;
       registrosGz = gzipSync(JSON.stringify({ generado: r.generado, registros: r.registros }));
       ultimoError = null;
@@ -67,6 +75,7 @@ function resumenEstado() {
     fuentes: resultado?.fuentes ?? null,
     avisos: resultado?.avisos ?? [],
     exclusiones: resultado?.exclusiones ?? null,
+    bases: infoBases(config),
   };
 }
 
@@ -104,6 +113,7 @@ app.use(express.json({ limit: '100kb' }));
 app.get('/api/salud', (req, res) => res.json({
   ok: true, version: VERSION, listo: !!resultado, calculando: !!calculando,
   fuentesConError: resultado ? Object.values(resultado.fuentes || {}).filter((f) => f.error).length : null,
+  exclusionesLeidas: resultado ? (resultado.exclusiones?.total ?? 0) > 0 : null,
 }));
 app.use('/api/auth', authRoutes);
 app.use('/api', adminRoutes);

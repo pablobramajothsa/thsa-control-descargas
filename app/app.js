@@ -149,8 +149,9 @@
 
   function avisosHtml() {
     var e = S.estado;
-    if (!e || !e.avisos || !e.avisos.length) return '';
-    return e.avisos.map(function (a) {
+    if (!e) return '';
+    var err = e.error && e.listo ? '<div class="th-alert th-alert--error" role="alert"><svg class="th-icon"><use href="#i-alerta"/></svg><span>' + esc(e.error) + '</span></div>' : '';
+    return err + (e.avisos || []).map(function (a) {
       return '<div class="th-alert th-alert--aviso" role="status"><svg class="th-icon"><use href="#i-alerta"/></svg><span>' + esc(a) + ' <a href="#/fuentes">Ver fuentes</a></span></div>';
     }).join('');
   }
@@ -405,15 +406,20 @@
     var e = S.estado;
     if (!e || !e.fuentes) { $('#contenido').innerHTML = '<div class="th-empty"><strong>Todavía no hay un cálculo terminado.</strong></div>'; return; }
     var h = avisosHtml();
-    h += '<div class="th-page-header"><div><h2>Archivos que alimentan el control</h2><p>Se leen los QVD que genera QlikView en SRV-QV. El control se recalcula cada ' +
+    var b = e.bases || {};
+    h += '<div class="th-page-header"><div><h2>Bases que alimentan el control</h2><p>Se leen directo de Oracle de Algoritmo' +
+      (b.oracle ? ' (' + esc(b.oracle.dsn) + ', esquema ' + esc(b.oracle.esquema) + ')' : '') + ' y del MySQL de logística' +
+      (b.mysql ? ' (' + esc(b.mysql.servidor) + ', base ' + esc(b.mysql.base) + ')' : '') + '. El control se recalcula cada ' +
       esc(e.minutosRecalculo) + ' minutos; el último cálculo tardó ' + esc(((e.duracionMs || 0) / 1000).toFixed(0)) + ' s.</p></div></div>';
-    h += '<div class="th-table-wrap"><table class="th-table"><thead><tr><th>Fuente</th><th>Generado</th><th class="num">Filas en el archivo</th><th class="num">Filas usadas</th><th>Estado</th></tr></thead><tbody>';
+    h += '<div class="th-table-wrap"><table class="th-table"><thead><tr><th>Fuente</th><th>Dato más nuevo</th><th class="num">Filas leídas</th><th class="num">Tiempo</th><th>Estado</th></tr></thead><tbody>';
     Object.keys(e.fuentes).forEach(function (k) {
       var f = e.fuentes[k];
       var st = f.error ? '<span class="th-status th-status--error">No se pudo leer</span>'
+        : f.sinTabla ? '<span class="th-status th-status--neutro">No existe en la base</span>'
         : f.desactualizada ? '<span class="th-status th-status--aviso">Desactualizado</span>' : '<span class="th-status th-status--ok">Al día</span>';
-      h += '<tr><td><strong>' + esc(k) + '</strong><div class="cd-tenue cd-ruta">' + esc(f.archivo) + '</div></td><td>' + esc(f.creado ? fechaHora(f.creado) : '—') +
-        '</td><td class="num">' + num(f.filasArchivo) + '</td><td class="num">' + num(f.filasUsadas) + '</td><td>' + st + (f.error ? '<div class="cd-tenue">' + esc(f.error) + '</div>' : '') + '</td></tr>';
+      var ult = f.ultimoDatoIso ? fecha(f.ultimoDatoIso) + ' ' + f.ultimoDatoIso.slice(11, 16) : (f.conFecha ? '—' : 'Maestro');
+      h += '<tr><td><strong>' + esc(k) + '</strong><div class="cd-tenue cd-ruta">' + esc(f.origen || '') + '</div></td><td>' + esc(ult) +
+        '</td><td class="num">' + num(f.filasUsadas) + '</td><td class="num">' + esc(((f.ms || 0) / 1000).toFixed(1)) + ' s</td><td>' + st + (f.error ? '<div class="cd-tenue">' + esc(f.error) + '</div>' : '') + '</td></tr>';
     });
     h += '</tbody></table></div>';
     var x = e.exclusiones;
@@ -467,7 +473,7 @@
     chip.innerHTML = e.calculando && !e.listo ? 'Calculando…' : e.generado
       ? 'Actualizado ' + esc(fechaHora(e.generado)) + (e.calculando ? ' <small>(recalculando…)</small>' : '') : 'Sin datos';
     var n = (e.avisos || []).length, b = $('#menu-avisos');
-    b.hidden = !n; b.textContent = n;
+    b.hidden = !n; b.classList.toggle('oculto', !n); b.textContent = n;
   }
 
   function cargarEstado() {
@@ -492,7 +498,7 @@
       if (!e.listo && !/^#\/(usuarios|sso)/.test(location.hash)) {
         $('#contenido').innerHTML = e.error
           ? '<div class="th-alert th-alert--error"><svg class="th-icon"><use href="#i-alerta"/></svg>No se pudo calcular el control: ' + esc(e.error) + '</div>'
-          : '<div class="th-empty"><strong>Calculando el control…</strong>El primer cálculo lee los QVD de QlikView y puede tardar cerca de un minuto.</div>';
+          : '<div class="th-empty"><strong>Calculando el control…</strong>El primer cálculo lee Oracle de Algoritmo y el MySQL de logística; puede tardar un rato.</div>';
       }
     }).catch(function (err) {
       if (err.status === 401) return;
@@ -574,7 +580,7 @@
     $('#u-role').textContent = esAdmin() ? 'Administrador' : 'Usuario';
     $('#salir').classList.remove('oculto');
     document.querySelectorAll('.nav-admin').forEach(function (li) { li.classList.toggle('oculto', !esAdmin()); });
-    if (!S.registros.length) $('#contenido').innerHTML = '<div class="th-empty"><strong>Cargando el control…</strong>El primer cálculo lee los QVD de QlikView y puede tardar cerca de un minuto.</div>';
+    if (!S.registros.length) $('#contenido').innerHTML = '<div class="th-empty"><strong>Cargando el control…</strong>El primer cálculo lee Oracle de Algoritmo y el MySQL de logística; puede tardar un rato.</div>';
     render();
     ciclo();
   }

@@ -8,13 +8,16 @@
   1. Verifica Node.js 20 o superior (si falta, lo instala con winget o con el instalador oficial de nodejs.org).
   2. Copia app\ y server\ a la carpeta de destino. Conserva server\.env, server\data (la base) y server\logs.
   3. Instala las dependencias de producción.
-  4. Si no existe server\.env, lo crea desde .env.example con una clave de sesión nueva y
-     el ingreso con Microsoft APAGADO (ENTRA_ACTIVO=0). Solo administradores, SYSTEM y la cuenta del servicio lo leen.
+  4. Si no existe server\.env, lo crea desde .env.example con una clave de sesión nueva, pide los usuarios y claves de
+     Oracle (ALG) y del MySQL de logística, y deja el ingreso con Microsoft APAGADO (ENTRA_ACTIVO=0).
+     Usuarios, claves y secretos quedan cifrados con DPAPI de este equipo (solo se descifran acá).
+     Solo administradores, SYSTEM y la cuenta del servicio lo leen.
+     Oracle de Algoritmo es 11g: hace falta el Oracle Instant Client 19 de 64 bits (-OracleCliente).
   5. Opcional: crea el primer administrador con contraseña (-AdminEmail).
   6. Registra una tarea programada que levanta el servidor al iniciar Windows y lo reinicia si se cae.
      Corre como SYSTEM o, con -CuentaServicio, con una cuenta de dominio (la contraseña se pide sin mostrarla y la
-     guarda Windows, no este script). La cuenta tiene que poder leer los QVD de \\SRV-QV.
-  7. Espera el primer cálculo y avisa si el servidor no pudo leer los QVD (permisos de la cuenta sobre \\SRV-QV).
+     guarda Windows, no este script). La cuenta tiene que poder leer la planilla de exclusiones en \\SRV-QV.
+  7. Espera el primer cálculo y avisa si el servidor no pudo leer las bases o la planilla de exclusiones.
   8. Con -UrlPublica https: sitio de IIS para ese nombre que reenvía a Node, enlace https con el certificado
      del servidor que corresponda (por ejemplo *.tomashnos.com.ar) y redirección de http a https.
      Requiere los módulos URL Rewrite y Application Request Routing (ARR) de IIS.
@@ -38,9 +41,12 @@ param(
   # Primer administrador (entra con contraseña mientras el ingreso con Microsoft esté apagado).
   [string]$AdminEmail = '',
   [string]$AdminNombre = '',
-  # Cuenta de dominio con la que corre el servidor (DOMINIO\usuario). Vacío = SYSTEM, que entra a \\SRV-QV con
-  # la cuenta del equipo (SERVIDOR$): sirve solo si el recurso compartido le da lectura a esa cuenta.
+  # Cuenta de dominio con la que corre el servidor (DOMINIO\usuario). Vacío = SYSTEM, que entra a \\SRV-QV (planilla de
+  # exclusiones) con la cuenta del equipo (SERVIDOR$): sirve solo si el recurso compartido le da lectura a esa cuenta.
   [string]$CuentaServicio = '',
+  # Carpeta del Oracle Instant Client 19 de 64 bits (donde está oci.dll). Oracle de Algoritmo es 11g y el driver
+  # de Node solo conecta con 11g a través de ese cliente.
+  [string]$OracleCliente = 'C:\oracle\instantclient_19_29',
   # Nombre de la tarea programada.
   [string]$NombreTarea = 'Control de Descargas',
   # Sitio de IIS que reenvía todo a Node. Con -UrlPublica https se arma solo ('Control de Descargas', nombre de la dirección).
@@ -132,6 +138,21 @@ if ([int]($version.TrimStart('v').Split('.')[0]) -lt 20) { throw "Hace falta Nod
 $npm = Join-Path (Split-Path $nodeExe) 'npm.cmd'
 Info "Node $version en $nodeExe"
 
+# Oracle Instant Client (64 bits): sin él no se puede leer Oracle 11g.
+Paso 'Oracle Instant Client'
+$oci = Join-Path $OracleCliente 'oci.dll'
+if (-not (Test-Path $oci)) {
+  throw ("No encuentro $oci. Descargá 'Instant Client Basic Light' 19 para Windows x64 de " +
+    'https://www.oracle.com/database/technologies/instant-client/winx64-64-downloads.html, descomprimilo en ' +
+    "$OracleCliente (o indicá la carpeta con -OracleCliente) y volvé a correr el script. También necesita el " +
+    'Visual C++ Redistributable 2017 o posterior (x64).')
+}
+$bytesOci = [IO.File]::ReadAllBytes($oci)
+$pe = [BitConverter]::ToInt32($bytesOci, 0x3c)
+if ([BitConverter]::ToUInt16($bytesOci, $pe + 4) -ne 0x8664) { throw "$oci es de 32 bits: Node necesita el Instant Client de 64 bits." }
+$bytesOci = $null
+Info "Cliente de 64 bits en $OracleCliente."
+
 # Contraseña de la cuenta de servicio: se pide al principio para no cortar la instalación a la mitad.
 $passServicio = $null
 if ($CuentaServicio -and -not $SinServicio) {
@@ -200,7 +221,17 @@ if (-not (Test-Path $envPath)) {
   $lineas = Set-Clave $lineas 'APP_BASE_URL' $base
   $lineas = Set-Clave $lineas 'ENTRA_ACTIVO' '0'
   $lineas = Set-Clave $lineas 'LOG_FILE' 'logs/servidor.log'
+  $lineas = Set-Clave $lineas 'ORACLE_CLIENTE' $OracleCliente
   if (-not $SinPreguntas) {
+    # Usuarios de solo lectura de las bases. Las claves no se muestran ni quedan en el historial.
+    $u = Read-Host 'Usuario de Oracle (ALG, solo lectura sobre SYSADMIN)'
+    if ($u) { $lineas = Set-Clave $lineas 'ORACLE_USUARIO' $u.Trim() }
+    $plano = Texto-Plano (Read-Host -AsSecureString 'Clave de Oracle')
+    if ($plano) { $lineas = Set-Clave $lineas 'ORACLE_CLAVE' $plano }
+    $u = Read-Host 'Usuario del MySQL de logística (solo lectura sobre la base logistica)'
+    if ($u) { $lineas = Set-Clave $lineas 'MYSQL_USUARIO' $u.Trim() }
+    $plano = Texto-Plano (Read-Host -AsSecureString 'Clave de MySQL')
+    if ($plano) { $lineas = Set-Clave $lineas 'MYSQL_CLAVE' $plano }
     $sec = Read-Host -AsSecureString 'Secreto de cliente de Microsoft (Enter para cargarlo después desde la app)'
     $plano = Texto-Plano $sec
     if ($plano) { $lineas = Set-Clave $lineas 'ENTRA_CLIENT_SECRET' $plano }
@@ -213,10 +244,20 @@ if (-not (Test-Path $envPath)) {
   if ($UrlPublica) { $lineas = Set-Clave $lineas 'APP_BASE_URL' $UrlPublica; Info "APP_BASE_URL actualizada a $UrlPublica." }
   if (-not ($lineas -match '^\s*LOG_FILE=')) { $lineas = Set-Clave $lineas 'LOG_FILE' 'logs/servidor.log' }
   if (-not ($lineas -match "^\s*PUERTO=$Puerto\s*$")) { $lineas = Set-Clave $lineas 'PUERTO' "$Puerto" }
+  if ($PSBoundParameters.ContainsKey('OracleCliente') -or -not ($lineas -match '^\s*ORACLE_CLIENTE=.+')) { $lineas = Set-Clave $lineas 'ORACLE_CLIENTE' $OracleCliente }
+  foreach ($k in 'ORACLE_USUARIO', 'ORACLE_CLAVE', 'MYSQL_USUARIO', 'MYSQL_CLAVE') {
+    if (-not ($lineas -match "^\s*$k=.+")) { Aviso "Falta $k en el .env: completalo y reiniciá la tarea '$NombreTarea'." }
+  }
   if ($AbrirFirewall) { $lineas = Set-Clave $lineas 'HOST' $hostNode }
   [IO.File]::WriteAllLines($envPath, $lineas, $utf8)
   Info 'Se conserva el .env existente.'
 }
+# Usuarios, claves y secretos quedan cifrados con DPAPI de este equipo ("dpapi:…"): una copia del .env no sirve en otro.
+# Los valores que ya estaban cifrados no se tocan; si alguien cargó uno en texto plano, se cifra ahora.
+Push-Location $ServerDir
+try {
+  if ((Invoke-Nativo $nodeExe @('scripts/cifrarEnv.js')) -ne 0) { throw 'No se pudieron cifrar las credenciales del .env (scripts\cifrarEnv.js).' }
+} finally { Pop-Location }
 if ($esAdmin) {
   # El .env tiene el secreto de Microsoft y la clave de sesión: solo administradores, SYSTEM y la cuenta del servicio.
   $permisos = @($envPath, '/inheritance:r', '/grant:r', '*S-1-5-32-544:F', '*S-1-5-18:F')
@@ -234,12 +275,20 @@ if ($esAdmin) {
   Aviso 'Sin permisos de administrador no se restringió el acceso al .env.'
 }
 
-# Lectura de los QVD con la cuenta de quien instala (orientativo: el servicio corre con otra cuenta).
-$rutaQvd = (([IO.File]::ReadAllLines($envPath, $utf8) | Where-Object { $_ -match '^\s*RUTA_QVD_BASE=' }) -replace '^\s*RUTA_QVD_BASE=', '' | Select-Object -First 1)
-if (-not $rutaQvd) { $rutaQvd = '//SRV-QV/D-QV/QLIKVIEW/APPS/COMMON/DATA/_BASE/' }
-$rutaQvdWin = $rutaQvd -replace '/', '\'
-if (Test-Path (Join-Path $rutaQvdWin 'CARTAS_DE_PORTE.QVD')) { Info "Los QVD se ven desde este equipo ($rutaQvdWin)." }
-else { Aviso "No veo $rutaQvdWin\CARTAS_DE_PORTE.QVD con tu usuario. Revisá la ruta (RUTA_QVD_BASE en el .env) y el acceso a la red." }
+# Conexión de red con las bases (desde este equipo).
+$valores = @{}
+foreach ($l in [IO.File]::ReadAllLines($envPath, $utf8)) { if ($l -match '^\s*([A-Z0-9_]+)=(.*)$') { $valores[$Matches[1]] = $Matches[2].Trim() } }
+$destinos = @()
+$dsn = if ($valores['ORACLE_DSN']) { $valores['ORACLE_DSN'] } else { '192.168.16.4:1521/BASE' }
+if ($dsn -match '^(?://)?([\w.-]+)(?::(\d+))?[/:]') { $destinos += , @('Oracle ALG', $Matches[1], $(if ($Matches[2]) { [int]$Matches[2] } else { 1521 })) }
+$mh = if ($valores['MYSQL_HOST']) { $valores['MYSQL_HOST'] } else { '192.168.16.14' }
+$mp = if ($valores['MYSQL_PUERTO']) { [int]$valores['MYSQL_PUERTO'] } else { 3306 }
+$destinos += , @('MySQL logística', $mh, $mp)
+foreach ($d in $destinos) {
+  $c = New-Object Net.Sockets.TcpClient
+  try { $ok = $c.ConnectAsync($d[1], $d[2]).Wait(5000) } catch { $ok = $false } finally { $c.Close() }
+  if ($ok) { Info "$($d[0]) responde en $($d[1]):$($d[2])." } else { Aviso "$($d[0]) no responde en $($d[1]):$($d[2]) desde este servidor (firewall o red)." }
+}
 
 # ── 6. Primer administrador ───────────────────────────────────────────────────
 if ($AdminEmail) {
@@ -265,7 +314,7 @@ $accion = New-ScheduledTaskAction -Execute $nodeExe -Argument 'server.js' -Worki
 $disparador = New-ScheduledTaskTrigger -AtStartup
 $ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-$descripcion = 'Servidor de Control de Descargas (Tomás Hnos.). Lee los QVD de \\SRV-QV y publica la app.'
+$descripcion = 'Servidor de Control de Descargas (Tomás Hnos.). Lee Oracle de Algoritmo y el MySQL de logística y publica la app.'
 if (Get-ScheduledTask -TaskName $NombreTarea -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $NombreTarea -Confirm:$false }
 if ($CuentaServicio) {
   # Windows guarda la contraseña cifrada en el Programador de tareas. La cuenta necesita el derecho
@@ -292,20 +341,22 @@ for ($i = 0; $i -lt 20 -and -not $salud; $i++) {
 if (-not $salud) { throw "El servidor no respondió en http://localhost:$Puerto. Revisá $ServerDir\logs\servidor.log" }
 Info "Servidor $($salud.version) respondiendo en http://localhost:$Puerto."
 
-# ── 8. Primer cálculo: ¿la cuenta del servicio lee los QVD? ───────────────────
-Paso 'Primer cálculo del control (lee los QVD; puede tardar un par de minutos)'
+# ── 8. Primer cálculo: ¿el servicio lee las bases y la planilla? ─────────────
+Paso 'Primer cálculo del control (lee Oracle y MySQL; puede tardar un par de minutos)'
 for ($i = 0; $i -lt 60 -and -not $salud.listo; $i++) {
   Start-Sleep -Seconds 5
   try { $salud = Invoke-RestMethod -Uri "http://localhost:$Puerto/api/salud" -TimeoutSec 5 } catch { }
 }
 if (-not $salud.listo) {
   Aviso "El primer cálculo no terminó en 5 minutos. Seguí el avance en $ServerDir\logs\servidor.log"
-} elseif ($salud.fuentesConError -gt 0) {
-  $quien = if ($CuentaServicio) { $CuentaServicio } else { "la cuenta del equipo ($env:COMPUTERNAME`$)" }
-  Aviso "El servidor no pudo leer $($salud.fuentesConError) fuente(s). Lo más probable es que $quien no tenga lectura sobre \\SRV-QV."
-  Aviso "Detalle en $ServerDir\logs\servidor.log. Dale permiso de lectura o volvé a correr el script con -CuentaServicio DOMINIO\usuario."
 } else {
-  Info 'Cálculo completo: el servicio lee todas las fuentes.'
+  if ($salud.fuentesConError -gt 0) {
+    Aviso "El servidor no pudo leer $($salud.fuentesConError) tabla(s) de Oracle o MySQL: revisá usuarios y claves en el .env y el detalle en $ServerDir\logs\servidor.log."
+  } else { Info 'Lee todas las tablas de Oracle y MySQL.' }
+  if (-not $salud.exclusionesLeidas) {
+    $quien = if ($CuentaServicio) { $CuentaServicio } else { "la cuenta del equipo ($env:COMPUTERNAME`$)" }
+    Aviso "No pudo leer la planilla de exclusiones (Filtro de CP.xlsx en \\SRV-QV): $quien necesita lectura, o usá -CuentaServicio DOMINIO\usuario."
+  }
 }
 
 # ── 9. IIS como proxy inverso ─────────────────────────────────────────────────

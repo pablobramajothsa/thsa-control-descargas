@@ -7,18 +7,22 @@ cuatro fuentes y marca qué falta:
 
 | Fuente | De dónde sale | Qué aporta |
 |---|---|---|
-| **Algoritmo** | `CARTAS_DE_PORTE`, `EGRESOS_PLANTAS`, `INGRESOS_PLANTAS` (QVD del ERP) | CP de venta, descarga y kilos netos; vagón; ingresos a planta propia |
-| **Williams** | `WILLIAMSDISCHARGE_V9` | Descarga informada por Williams Entregas y kilos netos finales |
-| **STOP** | `STOP` + `STOP_HISTORY` | Turnos descargados |
-| **AFIP** | `CPE` (WSCPE) | Estado de la CPE (confirmada, vuelta a origen, CUIT y especie/cosecha) |
+| **Algoritmo** | Oracle ALG (`SYSADMIN`): `CARTAS_DE_PORTE`, `EGRESOS_PLANTAS`, `INGRESOS_PLANTAS`, `ENTIDADES`, `PLANTAS` | CP de venta, descarga y kilos netos; vagón; ingresos a planta propia |
+| **Williams** | MySQL `logistica`: `williamsDischarge_v9` | Descarga informada por Williams Entregas y kilos netos finales |
+| **STOP** | MySQL `logistica`: `stop` + `stop_history` | Turnos descargados |
+| **AFIP** | MySQL `logistica`: `cpe` (WSCPE) y `species` | Estado de la CPE (confirmada, vuelta a origen, CUIT y especie/cosecha) |
+
+Lee directo de las bases (solo lectura), sin pasar por los QVD de QlikView: el control queda al día con cada recálculo.
 
 ## Contenido
 
 | Ruta | Qué es |
 |---|---|
 | `Control de Descargas-PRJ/` | Exportación del tablero QlikView original (script de carga, hojas, objetos y marcadores). Es la especificación. |
-| `server/` | Servidor Node (Express): lee los QVD, calcula el control cada 15 minutos y sirve la API y la app con sesión. |
-| `server/lib/qvd.js` | Lector de archivos QVD (lee solo los campos pedidos y filtra mientras decodifica). |
+| `server/` | Servidor Node (Express): lee Oracle y MySQL, calcula el control cada 15 minutos y sirve la API y la app con sesión. |
+| `server/lib/bases.js` | Conexiones de solo lectura a Oracle (ALG) y MySQL (logística); normaliza los valores como QlikView. |
+| `server/lib/fuentes.js` | Consultas de cada fuente (mismos campos y filtros que el script de QlikView). |
+| `server/lib/secretos.js`, `server/scripts/cifrarEnv.js` | Cifrado de usuarios, claves y secretos del `.env` con DPAPI de Windows. |
 | `server/lib/control.js` | Lógica del control: traducción del `LoadScript.txt` de QlikView. |
 | `server/lib/xlsx.js` | Lector mínimo de xlsx para la planilla de exclusiones `Filtro de CP.xlsx`. |
 | `server/routes/`, `server/services/`, `server/middleware/`, `server/db.js` | Ingreso con Microsoft o contraseña, usuarios y roles: estándar SSO THSA, el mismo código que ALG CORE. |
@@ -27,10 +31,19 @@ cuatro fuentes y marca qué falta:
 
 ## Cómo correrlo
 
-Requiere Node 20 o superior y acceso de lectura a `\\SRV-QV\D-QV\QLIKVIEW\APPS\`.
+Requiere Node 20 o superior, Windows, acceso de red a Oracle (`192.168.16.4:1521`) y MySQL (`192.168.16.14:3306`), y
+lectura de la planilla de exclusiones en `\\SRV-QV`. Oracle de Algoritmo es 11g: el driver necesita el **Oracle Instant
+Client de 64 bits** (el 19 es el último que conecta con 11.2; también sirve un cliente completo 12.1 de 64 bits) en
+`ORACLE_CLIENTE`.
 
 ```powershell
 cd server; npm install
+```
+
+Copiá `.env.example` como `.env`, completá usuarios y claves de Oracle y MySQL, y cifralos:
+
+```powershell
+npm run cifrar-env
 ```
 
 ```powershell
@@ -43,10 +56,13 @@ npm run crear-usuario -- persona@tomashnos.com.ar "Nombre Apellido" admin
 node server.js
 ```
 
-Abrí <http://localhost:3080> y entrá con ese usuario. El primer cálculo tarda cerca de un minuto (lee ~650 MB de QVD
-por la red); los siguientes solo vuelven a leer los archivos que cambiaron.
+Abrí <http://localhost:3080> y entrá con ese usuario. Cada cálculo tarda unos 5 segundos.
 
-Configuración en `server/.env` (no se versiona; ver `server/.env.example`):
+Configuración en `server/.env` (no se versiona; ver `server/.env.example`). Usuarios, claves y secretos van cifrados:
+`npm run cifrar-env` reemplaza los que estén en texto plano por `dpapi:…` (DPAPI de Windows, alcance equipo), que el
+servidor descifra al arrancar. Solo se descifran en el equipo donde se cifraron: hay que cifrarlos en el servidor, y una
+copia del `.env` no sirve en otra máquina. Para cambiar uno, poner el valor nuevo en texto plano y volver a cifrar.
+(El secreto de Microsoft que se carga desde la app, en *Sistema → Microsoft (SSO)*, se guarda en la base SQLite, no en el `.env`.)
 
 | Variable | Por defecto | Qué es |
 |---|---|---|
@@ -56,8 +72,12 @@ Configuración en `server/.env` (no se versiona; ver `server/.env.example`):
 | `ADMIN_DEPARTAMENTOS` / `ADMIN_EMAILS` | `Sistemas` | Quién es administrador. |
 | `ALTA_AUTOMATICA` | `0` | `1` = cualquiera de la organización que entre con Microsoft queda como usuario. |
 | `LOG_FILE` / `DATA_DIR` | — / `server/data` | Log a archivo (para la tarea programada) y carpeta de la base SQLite. |
-| `RUTA_QVD_BASE` | `//SRV-QV/D-QV/QLIKVIEW/APPS/COMMON/DATA/_BASE/` | QVD del ERP |
-| `RUTA_QVD_LOGISTICA` | `…/_BASE/MYSQL/LOGISTICA/` | QVD de STOP, Williams y AFIP |
+| `ORACLE_DSN` / `ORACLE_ESQUEMA` | `192.168.16.4:1521/BASE` / `SYSADMIN` | Oracle de Algoritmo |
+| `ORACLE_USUARIO` / `ORACLE_CLAVE` | — | Usuario de solo lectura (cifrado) |
+| `ORACLE_CLIENTE` | — | Carpeta del Oracle Instant Client de 64 bits (donde está `oci.dll`) |
+| `MYSQL_HOST` / `MYSQL_PUERTO` / `MYSQL_BASE` | `192.168.16.14` / `3306` / `logistica` | MySQL de logística |
+| `MYSQL_USUARIO` / `MYSQL_CLAVE` | — | Usuario de solo lectura (cifrado) |
+| `MYSQL_TABLA_*` | `williamsDischarge_v9`, `stop`, … | Nombres de tabla, por si cambian |
 | `RUTA_EXCLUSIONES` | `…/INTERFACES/CONTROL DE DESCARGAS/Filtro de CP.xlsx` | Planilla de CPs excluidas |
 | `DIAS_ATRAS` | `100` | Ventana de CPs (`vDaysBack`) |
 | `DIAS_GRACIA` | `10` | CPs enviadas antes de *inicio + 10 días* se dan por cerradas (`vDateF`) |
@@ -90,12 +110,17 @@ En el servidor, con una copia de esta carpeta y PowerShell como administrador:
 .\server\instalar-servidor.ps1 -UrlPublica https://controldescargas.tomashnos.com.ar -CuentaServicio DOMINIO\cuenta -AdminEmail persona@tomashnos.com.ar -AdminNombre "Nombre Apellido"
 ```
 
+- Antes: instalar el **Oracle Instant Client 19 de 64 bits** (Basic) en `C:\oracle\instantclient_19_29` (u otra carpeta
+  con `-OracleCliente`) y el Visual C++ 2017+ x64 que pide. El instalador verifica que esté y que sea de 64 bits.
 - Instala Node si falta, copia la app a `C:\Apps\control-descargas`, instala dependencias y crea el `.env` con una clave
-  de sesión nueva y Microsoft apagado. El `.env` queda legible solo por administradores, SYSTEM y la cuenta del servicio.
+  de sesión nueva y Microsoft apagado; pide los usuarios y claves de Oracle y MySQL (las claves sin mostrarlas) y los
+  **cifra con DPAPI del servidor**. El `.env` queda legible solo por administradores, SYSTEM y la cuenta del servicio.
+- Prueba la conexión de red con Oracle y MySQL.
 - Registra la tarea programada **Control de Descargas** (arranca con Windows y se reinicia si se cae).
-- **Acceso a los QVD**: la tarea corre como `-CuentaServicio` (la contraseña se pide sin mostrarla y la guarda Windows) o,
-  sin ese parámetro, como SYSTEM, que en la red es la cuenta del equipo (`SERVIDOR$`). Esa cuenta necesita lectura sobre
-  `\SRV-QV\D-QV\QLIKVIEW\APPS\`. El instalador espera el primer cálculo y avisa si no pudo leer los QVD.
+- **Acceso a la planilla de exclusiones**: la tarea corre como `-CuentaServicio` (la contraseña se pide sin mostrarla y la
+  guarda Windows) o, sin ese parámetro, como SYSTEM, que en la red es la cuenta del equipo (`SERVIDOR$`). Esa cuenta
+  necesita lectura sobre `\\SRV-QV\D-QV\QLIKVIEW\APPS\INTERFACES\`. El instalador espera el primer cálculo y avisa si no
+  pudo leer alguna tabla o la planilla.
 - Con `-UrlPublica https://…` arma el sitio de IIS **Control de Descargas** como proxy inverso (requiere URL Rewrite y
   ARR), enlaza el certificado del servidor (por ejemplo `*.tomashnos.com.ar`) y redirige http a https.
 - Para actualizar, volver a correrlo: conserva `.env`, la base y los logs. Log en `C:\Apps\control-descargas\server\logs\servidor.log`.
@@ -109,7 +134,7 @@ En el servidor, con una copia de esta carpeta y PowerShell como administrador:
 | Control general | Hoja *Control General* (gráfico "Universo de CPs") con filtros, búsqueda y exportación CSV |
 | Controles › … | Marcadores BM01–BM07: pendientes de descarga, pendientes en Algoritmo, pendientes de Williams, kilos, AFIP, CUIT, especie/cosecha |
 | Ficha de CP/CTG | Hojas *Algoritmo*, *Stop*, *AFIP*, *Williams*, *Ingresos/Balanza virtual*: todas las filas de cada fuente para esa CP |
-| Fuentes de datos | Hoja *Info* + estado de cada QVD y de la planilla de exclusiones |
+| Fuentes de datos | Hoja *Info* + estado de cada tabla (dato más nuevo, filas, tiempo) y de la planilla de exclusiones |
 | Sistema › Usuarios, Microsoft (SSO) | Solo administradores (no existía en QlikView) |
 
 ## Diferencias con QlikView (a propósito)
@@ -118,20 +143,19 @@ Marcadas con `DIF:` en `server/lib/control.js`.
 
 1. **Planilla de exclusiones más tolerante.** QlikView compara la columna *Base* tal cual: `AFIP ` (con espacio) o
    `ALGORITMO` no se aplican. Acá se quitan espacios, se ignoran mayúsculas y `ALGORITMO` vale como `ALG`.
-2. **Egresos acotados a la ventana.** QlikView lee los ~600 mil egresos históricos; acá solo los de la ventana más 60 días,
-   que son los únicos que pueden cruzar con CPs del período.
+2. **Lecturas acotadas a la ventana.** QlikView lee los ~600 mil egresos históricos y las tablas completas; acá cada
+   consulta trae solo la ventana (egresos: la ventana más 60 días), que es lo único que puede cruzar con CPs del período.
 3. **Sin productos cartesianos.** QlikView une las fuentes por ID y agrega con `SUM(...) = SUM(COUNT)`; acá cada indicador se
    evalúa por fuente ("todas las filas de la fuente lo cumplen"), que da lo mismo en el caso normal de una fila por fuente
    y evita kilos multiplicados cuando hay varias.
 
 ## Hallazgos en los datos (4/12/2026)
 
-- **AFIP no se actualiza desde el 3/7/2026.** `CPE.QVD` no se regenera desde esa fecha, así que hoy no hay datos de AFIP
-  para la ventana: las columnas AFIP, CUIT, especie/cosecha y vuelta a origen salen vacías, y los controles
-  "Williams sin descarga en Algoritmo" y "AFIP sin Algoritmo" dan 0. Pasa lo mismo en el tablero QlikView.
-  `CTG.QVD` y `CTG_HISTORY.QVD` sí se actualizan, pero no tienen el estado de AFIP (`CN`).
-- **STOP casi no aporta.** El historial de STOP no tiene turnos en estado 3 (*Descargado*) después de junio de 2026;
-  solo cuentan los 243 de la tabla actual. Hay que confirmar si STOP dejó de marcar las descargas o si ahora usa otro estado.
+- **El QVD de AFIP estaba congelado.** `CPE.QVD` no se regeneraba desde el 3/7/2026, así que el tablero QlikView no
+  mostraba AFIP para la ventana. Leyendo `logistica.cpe` directo, AFIP está al día: aparecen ~100 CTG que solo están en
+  AFIP y ~120 CPs que ahora toman la fecha de envío de AFIP (antes vacía).
+- **STOP casi no aporta.** `stop_history` no tiene turnos en estado 3 (*Descargado*) en la ventana; solo cuentan los de
+  la tabla `stop`. Hay que confirmar si STOP dejó de marcar las descargas o si ahora usa otro estado.
 - **739 de 3.698 filas de la planilla de exclusiones no se aplican**: CPs cargadas sin sucursal (por ejemplo `454352`)
   o bases mal escritas (`WLLIAMS`). Se listan en *Fuentes de datos*.
 - La columna **Acond.** de QlikView marca las CPs que *ingresaron a planta propia sin egreso de Algoritmo* y **no** son de
@@ -139,9 +163,8 @@ Marcadas con `DIF:` en `server/lib/control.js`.
 
 ## Próximos pasos
 
-- Definir con Logística de dónde sale hoy el estado AFIP de las CPE (reemplazo de `CPE.QVD`).
-- Pedir a Sistemas el registro de la aplicación en Entra (o reutilizar el provisorio), el nombre DNS y la cuenta de servicio
-  con lectura sobre `\SRV-QV`, e instalar en el servidor.
+- Pedir a Sistemas el registro de la aplicación en Entra (o reutilizar el provisorio), el nombre DNS, usuarios de solo
+  lectura para Oracle y MySQL y la cuenta de servicio con lectura sobre `\\SRV-QV`; instalar el Instant Client 19 x64 e
+  instalar en el servidor.
 - Pantallas por fuente que hoy solo están en la ficha: aplicaciones y contratos (hoja *Algoritmo*), acondicionadoras.
 - Mantener las exclusiones desde la app en lugar de la planilla.
-- Leer directo de Oracle/MySQL en lugar de los QVD, para no depender de las recargas de QlikView.

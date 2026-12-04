@@ -2,18 +2,18 @@
 //
 // Reproduce la lógica del tablero QlikView "Control de Descargas" (LoadScript.txt): cruza por carta de porte
 // (CP física "SSSS-NNNNNNNN") o CTG (CP electrónica, 11 dígitos) las fuentes
-//   ALGORITMO  cartas de porte de venta, egresos e ingresos de planta (QVD del ERP)
+//   ALGORITMO  cartas de porte de venta, egresos e ingresos de planta (Oracle de Algoritmo)
 //   WILLIAMS   descargas informadas por Williams Entregas
 //   STOP       turnos descargados del sistema STOP
 //   AFIP       CPE informadas por AFIP (WSCPE)
 // y arma por cada CP/CTG los indicadores de estado (descargada, ferroviaria, presente en cada fuente,
 // diferencias de kilos, CUIT y especie/cosecha, etc.).
+// STOP, Williams y AFIP se leen del MySQL de logística (ver fuentes.js).
 //
 // Las diferencias con el script original están marcadas con "DIF:".
 
-import { stat } from 'node:fs/promises';
-import { leerQvd } from './qvd.js';
 import { leerHojaXlsx } from './xlsx.js';
+import { leerFuentes } from './fuentes.js';
 
 export const CUIT_TOMAS_HNOS = '30537721274';
 const CUIT_WILLIAMS = '30707386076';
@@ -128,46 +128,6 @@ async function leerExclusiones(ruta, avisos) {
   return res;
 }
 
-// ---------------------------------------------------------------- lectura de fuentes
-
-async function infoArchivo(ruta) {
-  try {
-    const s = await stat(ruta);
-    return { modificado: s.mtime.toISOString() };
-  } catch {
-    return { modificado: null };
-  }
-}
-
-// Caché de lecturas: si el QVD no cambió (misma fecha y tamaño) y se pide lo mismo, no se vuelve a leer.
-const cache = new Map();
-
-async function cargar(nombre, ruta, opciones, fuentes, avisos, claveFiltro = '') {
-  const t0 = Date.now();
-  try {
-    const s = await stat(ruta);
-    const clave = `${ruta}|${(opciones.campos ?? []).join(',')}|${claveFiltro}`;
-    const previo = cache.get(clave);
-    let r;
-    if (previo && previo.mtimeMs === s.mtimeMs && previo.size === s.size) {
-      r = previo.r;
-    } else {
-      r = await leerQvd(ruta, opciones);
-      cache.set(clave, { mtimeMs: s.mtimeMs, size: s.size, r });
-    }
-    fuentes[nombre] = {
-      archivo: ruta, creado: r.encabezado.creado ? r.encabezado.creado.replace(' ', 'T') + 'Z' : null,
-      filasArchivo: r.encabezado.filas, filasUsadas: r.filas.length, ms: Date.now() - t0,
-    };
-    if (r.faltantes.length) avisos.push(`${nombre}: el QVD no trae los campos ${r.faltantes.join(', ')}.`);
-    return r.filas;
-  } catch (e) {
-    fuentes[nombre] = { archivo: ruta, error: e.message, ...(await infoArchivo(ruta)) };
-    avisos.push(`${nombre}: no se pudo leer (${e.message}).`);
-    return [];
-  }
-}
-
 // ---------------------------------------------------------------- cálculo principal
 
 /**
@@ -179,57 +139,13 @@ export async function calcularControl(cfg) {
   const hoy = serialHoy();
   const desde = hoy - cfg.diasAtras;               // vDateFrom
   const fechaCorte = desde + cfg.diasGracia;      // vDateF: CPs enviadas antes se dan por cerradas
-  const B = cfg.rutaBase, M = cfg.rutaMySql;
   const fuentes = {}, avisos = [];
 
   const exclusiones = await leerExclusiones(cfg.rutaExclusiones, avisos);
 
   // Las lecturas son independientes: se hacen en paralelo.
-  const [entidades, plantas, procDest, cartasRaw, egresosRaw, ingresosRaw, stopAct, stopHist, williamsRaw, cpeRaw, especies] = await Promise.all([
-    cargar('Entidades', B + 'ENTIDADES.QVD', {
-      campos: ['ENT_TIPO_ENTIDAD', 'ENT_CODIGO', 'ENT_NOMBRE', 'ENT_CUIT', 'ENT_INACTIVA'],
-      filtro: (f) => f.ENT_TIPO_ENTIDAD === 3 && f.ENT_INACTIVA === 'No',
-    }, fuentes, avisos, desde),
-    cargar('Plantas', B + 'PLANTAS.QVD', { campos: ['PLA_PLANTA', 'PLA_DESCRIPCION'] }, fuentes, avisos, desde),
-    cargar('Procedencias/destinos', B + 'PROCEDENCIAS_DESTINOS.QVD', { campos: ['PDE_CODIGO', 'PDE_DESCRIPCION'] }, fuentes, avisos, desde),
-    cargar('Cartas de porte (ALG)', B + 'CARTAS_DE_PORTE.QVD', {
-      campos: ['CPE_TIPO_MOVIMIENTO', 'CPE_SUCURSAL_CARTA_PORTE', 'CPE_NUMERO_CARTA_PORTE', 'CPE_RENGLON', 'CPE_PLANTA', 'CPE_PROCEDENCIA',
-        'CPE_DESTINO', 'CPE_ESPECIE', 'CPE_COSECHA', 'CPE_FECHA_ENVIO', 'CPE_FECHA_DESCARGA', 'CPE_KILOS_ENVIADOS', 'CPE_KILOS_DESCARGADOS',
-        'CPE_KILOS_NETOS', 'CPE_RECHAZADA', 'CPE_COMPRADOR', 'CPE_VENDEDOR', 'CPE_CORREDOR', 'CPE_PATENTE_CAMION', 'CPE_TIPO_CONTRATO_VENTA',
-        'CPE_CONTRATO_VENTA', 'CPE_ELECTRONICA'],
-      filtro: (f) => (f.CPE_FECHA_ENVIO ?? 0) >= desde && f.CPE_TIPO_MOVIMIENTO === 'V' && (f.CPE_RECHAZADA ?? 'No') !== 'Sí',
-    }, fuentes, avisos, desde),
-    cargar('Egresos de planta (ALG)', B + 'EGRESOS_PLANTAS.QVD', {
-      campos: ['EPL_PUNTO_EGRESO', 'EPL_NUMERO_EGRESO', 'EPL_TIPO_EGRESO', 'EPL_ESPECIE', 'EPL_COSECHA', 'EPL_FECHA_HORA_TARA', 'EPL_PLANTA',
-        'EPL_TIPO_CONTRATO', 'EPL_CONTRATO', 'EPL_SUCURSAL_COMP_SALIDA', 'EPL_NUMERO_COMP_SALIDA', 'EPL_CTG', 'EPL_CPE_ELECTRONICA',
-        'EPL_NUMERO_TICKET', 'EPL_NUMERO_VAGON', 'EPL_SUCURSAL_COMP_EXTERNO', 'EPL_NUMERO_COMP_EXTERNO', 'EPL_CUIT_PRODUCTOR',
-        'EPL_NOMBRE_PRODUCTOR', 'EPL_PESO_MERCADERIA', 'EPL_NUMERO_CUPO'],
-      // DIF: QlikView lee todos los egresos históricos; acá solo los de la ventana más un margen,
-      // que son los únicos que pueden cruzar con CPs del período.
-      filtro: (f) => vacio(f.EPL_FECHA_HORA_TARA) || f.EPL_FECHA_HORA_TARA >= desde - cfg.margenEgresos,
-    }, fuentes, avisos, desde),
-    cargar('Ingresos de planta (ALG)', B + 'INGRESOS_PLANTAS.QVD', {
-      campos: ['IPL_PUNTO_INGRESO', 'IPL_NUMERO_INGRESO', 'IPL_TIPO_INGRESO', 'IPL_ESPECIE', 'IPL_COSECHA', 'IPL_FECHA_HORA', 'IPL_PLANTA',
-        'IPL_CODIGO_COMP_EXTERNO', 'IPL_SUCURSAL_COMP_EXTERNO', 'IPL_NUMERO_COMP_EXTERNO', 'IPL_CTG', 'IPL_CPE_ELECTRONICA', 'IPL_PESO_NETO',
-        'IPL_PRODUCTOR', 'IPL_NOMBRE_PRODUCTOR'],
-      filtro: (f) => (f.IPL_FECHA_HORA ?? 0) >= desde && f.IPL_CODIGO_COMP_EXTERNO === 'CP',
-    }, fuentes, avisos, desde),
-    cargar('STOP (turnos)', M + 'STOP.QVD', { campos: CAMPOS_STOP, filtro: filtroStop(desde) }, fuentes, avisos, desde),
-    cargar('STOP (historial)', M + 'STOP_HISTORY.QVD', { campos: CAMPOS_STOP, filtro: filtroStop(desde) }, fuentes, avisos, desde),
-    cargar('Williams', M + 'WILLIAMSDISCHARGE_V9.QVD', {
-      campos: ['id', 'CTG', 'PuntoVentaCartaPorte', 'NumeroOrden', 'Vagon', 'CargaFecha', 'DescargaFecha', 'NetoFinalKG', 'IdPosicionEstado',
-        'PosicionEstadoDesc', 'ProductoDesc', 'Cosecha', 'Cupo', 'TitularDesc', 'DestinatarioDesc', 'DestinoLocalidad', 'Patente',
-        'Observaciones', 'EstadoAfip'],
-      filtro: (f) => (f.DescargaFecha ?? 0) >= desde,
-    }, fuentes, avisos, desde),
-    cargar('AFIP (WSCPE)', M + 'CPE.QVD', {
-      campos: ['ctg', 'tipoCartaPorte', 'fechaEmision', 'estado', 'fechaInicioEstado', 'origenCuit', 'destinoCuit', 'destinatarioCuit',
-        'cuitRepresentanteEntregador', 'codGrano', 'cosecha', 'pesoBruto', 'pesoTara', 'pesoBrutoDescarga', 'pesoTaraDescarga', 'created',
-        'nroVagon', 'observaciones'],
-      filtro: (f) => (f.fechaEmision ?? 0) >= desde && (f.created ?? 0) >= desde,
-    }, fuentes, avisos, desde),
-    cargar('Especies (STOP)', M + 'SPECIES.QVD', { campos: ['id', 'short', 'name'] }, fuentes, avisos, desde),
-  ]);
+  const [entidades, plantas, procDest, cartasRaw, egresosRaw, ingresosRaw, stopAct, stopHist, williamsRaw, cpeRaw, especies] =
+    await leerFuentes(cfg, serialAIso(desde), serialAIso(desde - cfg.margenEgresos), fuentes, avisos);
 
   // ---- maestros
   const entPorCodigo = new Map(), nombrePorCuit = new Map();
@@ -246,7 +162,7 @@ export async function calcularControl(cfg) {
   const nombreCuit = (cuit) => nombrePorCuit.get(cuitLimpio(cuit))?.nombre ?? null;
   const plantaPorCod = new Map(plantas.map((p) => [p.PLA_PLANTA, p.PLA_DESCRIPCION]));
   const pdePorCod = new Map(procDest.map((p) => [p.PDE_CODIGO, p.PDE_DESCRIPCION]));
-  const especiePorCod = new Map(especies.map((e) => [e.id, e.short]));
+  const especiePorCod = new Map(especies.map((e) => [e.id, e.short ?? e.name]));
 
   // ---- ALGORITMO: cartas de porte
   const cartas = agrupar(cartasRaw, (f) => idDesdeNumeroCP(f.CPE_SUCURSAL_CARTA_PORTE, f.CPE_NUMERO_CARTA_PORTE));
@@ -415,10 +331,16 @@ export async function calcularControl(cfg) {
   }
   registros.sort((a, b) => (b.fEnvio ?? '').localeCompare(a.fEnvio ?? '') || a.id.localeCompare(b.id));
 
-  // Advertencia de fuentes desactualizadas (más de 2 días sin regenerarse)
+  // Fuentes que dejaron de cargarse: el dato más nuevo tiene más de 3 días o no hay datos en la ventana.
   for (const [nombre, f] of Object.entries(fuentes)) {
-    if (f.creado && Date.now() - Date.parse(f.creado) > 2 * 86400000) {
-      avisos.push(`${nombre}: el archivo no se regenera desde ${f.creado.slice(0, 10)}; sus datos no cubren el período.`);
+    if (f.error || f.sinTabla || !f.conFecha) continue;
+    if (f.ultimoDato === null) {
+      if (!/historial/i.test(nombre)) { avisos.push(`${nombre}: no hay datos en la ventana del control.`); f.desactualizada = true; }
+      continue;
+    }
+    f.ultimoDatoIso = serialAIsoHora(f.ultimoDato);
+    if (hoy - f.ultimoDato > 3) {
+      avisos.push(`${nombre}: el dato más nuevo es del ${serialAIso(f.ultimoDato)}; la tabla no se está actualizando.`);
       f.desactualizada = true;
     }
   }
@@ -440,10 +362,6 @@ export async function calcularControl(cfg) {
     detalle,
   };
 }
-
-const CAMPOS_STOP = ['id', 'status', 'ctg', 'cp', 'created', 'modified', 'destinationCuit', 'addreseeCuit', 'originCuit', 'ctgDateFrom',
-  'unloadedDate', 'terminal', 'species', 'season', 'netWeight', 'domain', 'cancelled', 'rejected'];
-const filtroStop = (desde) => (f) => f.status === 3 && !vacio(f.ctg) && f.ctg !== 0 && !vacio(f.cp) && f.cp !== 0 && (f.created ?? 0) >= desde;
 
 // ---------------------------------------------------------------- ficha de una CP/CTG
 

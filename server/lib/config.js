@@ -3,6 +3,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { descifrarEnLugar } from './secretos.js';
 
 const raiz = dirname(dirname(fileURLToPath(import.meta.url)));
 const archivoEnv = join(raiz, '.env');
@@ -13,14 +14,40 @@ if (existsSync(archivoEnv)) {
   }
 }
 
+// Usuarios, claves y secretos pueden estar cifrados con DPAPI ("dpapi:…", ver secretos.js y npm run cifrar-env).
+descifrarEnLugar(process.env);
+
 const env = (k, def) => process.env[k] ?? def;
-const conBarra = (p) => (p.endsWith('/') || p.endsWith('\\') ? p : p + '/');
 
 export const config = {
   puerto: Number(env('PUERTO', env('PORT', 3080))),
   host: env('HOST', '127.0.0.1'),
-  rutaBase: conBarra(env('RUTA_QVD_BASE', '//SRV-QV/D-QV/QLIKVIEW/APPS/COMMON/DATA/_BASE/')),
-  rutaMySql: conBarra(env('RUTA_QVD_LOGISTICA', '//SRV-QV/D-QV/QLIKVIEW/APPS/COMMON/DATA/_BASE/MYSQL/LOGISTICA/')),
+  // Oracle de Algoritmo (ALG). DSN: host:puerto/servicio, host:puerto:SID o alias de tnsnames.
+  oracle: {
+    dsn: env('ORACLE_DSN', '192.168.16.4:1521/BASE'),
+    usuario: env('ORACLE_USUARIO', ''),
+    clave: env('ORACLE_CLAVE', ''),
+    esquema: env('ORACLE_ESQUEMA', 'SYSADMIN'),
+    cliente: env('ORACLE_CLIENTE', ''),               // carpeta del Oracle Instant Client (Oracle 11g lo necesita)
+    timeoutMs: Number(env('ORACLE_TIMEOUT_MS', 300000)),
+  },
+  // MySQL de logística: STOP, Williams (williamsDischarge_v9), CPE de AFIP y especies.
+  mysql: {
+    host: env('MYSQL_HOST', '192.168.16.14'),
+    puerto: Number(env('MYSQL_PUERTO', 3306)),
+    usuario: env('MYSQL_USUARIO', ''),
+    clave: env('MYSQL_CLAVE', ''),
+    base: env('MYSQL_BASE', 'logistica'),
+    timeoutMs: Number(env('MYSQL_TIMEOUT_MS', 300000)),
+  },
+  // Tablas de MySQL (el nombre distingue mayúsculas si el servidor es Linux).
+  tablas: {
+    stop: env('MYSQL_TABLA_STOP', 'stop'),
+    stopHistorial: env('MYSQL_TABLA_STOP_HISTORIAL', 'stop_history,stopHistory').split(',').map((x) => x.trim()).filter(Boolean),
+    williams: env('MYSQL_TABLA_WILLIAMS', 'williamsDischarge_v9'),
+    cpe: env('MYSQL_TABLA_CPE', 'cpe'),
+    especies: env('MYSQL_TABLA_ESPECIES', 'species'),
+  },
   rutaExclusiones: env('RUTA_EXCLUSIONES', '//SRV-QV/D-QV/QLIKVIEW/APPS/INTERFACES/CONTROL DE DESCARGAS/Filtro de CP.xlsx'),
   diasAtras: Number(env('DIAS_ATRAS', 100)),          // vDaysBack
   diasGracia: Number(env('DIAS_GRACIA', 10)),         // vDateF = vDateFrom + 10
