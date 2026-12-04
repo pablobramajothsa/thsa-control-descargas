@@ -27,6 +27,7 @@ Lee directo de las bases (solo lectura), sin pasar por los QVD de QlikView: el c
 | `server/lib/xlsx.js` | Lector mínimo de xlsx para la planilla de exclusiones `Filtro de CP.xlsx`. |
 | `server/routes/`, `server/services/`, `server/middleware/`, `server/db.js` | Ingreso con Microsoft o contraseña, usuarios y roles: estándar SSO THSA, el mismo código que ALG CORE. |
 | `server/instalar-servidor.ps1` | Instalador para Windows Server: Node, tarea programada, sitio de IIS con https. |
+| `server/instalar-desde-git.ps1` | Instalador para correr en el servidor: descarga la última versión de GitHub e instala. |
 | `server/scripts/empaquetar.ps1` | Arma `dist/instalar-control-descargas.ps1`: el instalador en un solo archivo, con la app adentro. |
 | `app/` | App web con la estructura front-end TH (menú lateral, paleta y tipografía de la marca). |
 
@@ -105,22 +106,24 @@ cargar el Id. de aplicación y el secreto. La pantalla *Microsoft (SSO)* muestra
 
 ## Instalación en el servidor (IIS)
 
-Se instala con **un solo archivo**. En la PC de desarrollo, desde `server\`:
+Se instala con **un solo archivo**, de dos maneras. Las dos terminan corriendo `server\instalar-servidor.ps1` con los
+mismos parámetros (también se puede correr ese directamente desde una copia de la carpeta del proyecto).
+
+**Desde GitHub** (recomendado). Copiar al servidor `server\instalar-desde-git.ps1` y, en PowerShell como administrador:
 
 ```powershell
-npm run empaquetar
+powershell -ExecutionPolicy Bypass -File .\instalar-desde-git.ps1 -UrlPublica https://controldescargas.tomashnos.com.ar -CuentaServicio DOMINIO\cuenta -AdminEmail persona@tomashnos.com.ar -AdminNombre "Nombre Apellido"
 ```
 
-Genera `dist\instalar-control-descargas.ps1` (unos 530 KB), que lleva adentro `app\` y `server\` (nunca el `.env`, la
-base ni `node_modules`). Se copia solo ese archivo al servidor y se corre en PowerShell como administrador:
+Instala git si falta (winget), clona la rama `main` de `github.com/pablobramajothsa/thsa-control-descargas` en una
+carpeta temporal, instala y la borra; en `C:\Apps\control-descargas\origen-git.txt` queda qué commit se instaló. Como el
+repositorio es privado, la primera vez git abre el ingreso a GitHub en el navegador y lo recuerda; con `-PedirToken` se
+usa un token de GitHub de solo lectura, que no se guarda. `-Repositorio` y `-Rama` cambian el origen. Para actualizar,
+volver a correrlo sin parámetros.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\instalar-control-descargas.ps1 -UrlPublica https://controldescargas.tomashnos.com.ar -CuentaServicio DOMINIO\cuenta -AdminEmail persona@tomashnos.com.ar -AdminNombre "Nombre Apellido"
-```
-
-Verifica que el contenido no esté dañado, lo descomprime en una carpeta temporal, corre `server\instalar-servidor.ps1`
-con los mismos parámetros y borra la carpeta temporal. Para actualizar: volver a empaquetar y correr el archivo nuevo.
-(También se puede correr `server\instalar-servidor.ps1` desde una copia de la carpeta del proyecto.)
+**Sin acceso a GitHub desde el servidor.** En la PC de desarrollo, desde `server\`, `npm run empaquetar` genera
+`dist\instalar-control-descargas.ps1` (unos 530 KB), que lleva adentro `app\` y `server\` (nunca el `.env`, la base ni
+`node_modules`). Se copia ese archivo y se corre igual que el anterior; verifica que el contenido no esté dañado.
 
 - Antes: instalar el **Oracle Instant Client 19 de 64 bits** (Basic) en `C:\oracle\instantclient_19_29` (u otra carpeta
   con `-OracleCliente`) y el Visual C++ 2017+ x64 que pide. El instalador verifica que esté y que sea de 64 bits.
