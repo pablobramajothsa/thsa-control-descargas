@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de Descargas · Tomás Hnos.</title>
+<link rel="icon" href="logos/th_isotipo_color.png">
+<link rel="stylesheet" href="th-app.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-grafico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></symbol>
+  <symbol id="i-tabla" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></symbol>
+  <symbol id="i-filtro" viewBox="0 0 24 24"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></symbol>
+  <symbol id="i-base" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+  <symbol id="i-camion" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62L18.3 9.38a1 1 0 0 0-.78-.38H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></symbol>
+  <symbol id="i-refrescar" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-buscar" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-alerta" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-descargar" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></symbol>
+  <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<div class="th-app" data-sidebar="collapsed">
+
+  <aside class="th-sidebar" id="th-sidebar" aria-label="Menú principal">
+    <a class="th-brand" href="#/resumen" aria-label="Tomás Hnos. — Control de Descargas, ir al inicio">
+      <span class="th-brand__tile"><img src="logos/th_mosaico_blanco.png" alt=""></span>
+      <span class="th-brand__text">
+        <span class="th-brand__name">Tomás Hnos.</span>
+        <span class="th-brand__app">Control de Descargas</span>
+      </span>
+    </a>
+
+    <nav class="th-nav">
+      <ul>
+        <li><a class="th-nav__link" href="#/resumen" data-ruta="resumen"><svg class="th-icon"><use href="#i-grafico"/></svg><span class="th-nav__label">Resumen</span></a></li>
+        <li><a class="th-nav__link" href="#/general" data-ruta="general"><svg class="th-icon"><use href="#i-tabla"/></svg><span class="th-nav__label">Control general</span></a></li>
+        <li class="th-nav__group">
+          <button class="th-nav__link" type="button" aria-expanded="true">
+            <svg class="th-icon"><use href="#i-filtro"/></svg>
+            <span class="th-nav__label">Controles</span>
+            <svg class="th-icon th-nav__chevron"><use href="#i-chevron"/></svg>
+          </button>
+          <ul class="th-nav__sub" id="menu-vistas"></ul>
+        </li>
+        <li><div class="th-nav__section-sep" role="separator"></div><div class="th-nav__section">Sistema</div></li>
+        <li><a class="th-nav__link" href="#/fuentes" data-ruta="fuentes"><svg class="th-icon"><use href="#i-base"/></svg><span class="th-nav__label">Fuentes de datos</span><span class="th-nav__count" id="menu-avisos" hidden></span></a></li>
+      </ul>
+    </nav>
+
+    <div class="th-sidebar__footer">
+      <div class="th-version" id="version">v0.1.0</div>
+    </div>
+  </aside>
+
+  <div class="th-backdrop" aria-hidden="true"></div>
+
+  <div class="th-main">
+    <header class="th-topbar">
+      <a class="th-topbar__brand" href="#/resumen" aria-label="Tomás Hnos., ir al inicio">
+        <span class="th-brand__tile"><img src="logos/th_mosaico_blanco.png" alt=""></span>
+        <strong>Control de<br>Descargas</strong>
+      </a>
+      <button class="th-iconbtn th-toggle" type="button" data-th-toggle aria-controls="th-sidebar" aria-expanded="false" aria-label="Expandir menú" title="Mostrar / ocultar menú  [ ]">
+        <svg class="th-icon"><use href="#i-panel"/></svg>
+      </button>
+      <div class="th-topbar__title th-topbar__hide-sm">
+        <nav class="th-breadcrumb" aria-label="Ubicación" id="miga"></nav>
+        <h1 id="titulo">Control de Descargas</h1>
+      </div>
+      <div class="th-topbar__end">
+        <span class="th-chip th-topbar__hide-sm" id="chip-actualizado" title="Hora del último cálculo">Cargando…</span>
+        <button class="th-iconbtn" type="button" id="btn-recalcular" aria-label="Recalcular ahora" title="Recalcular ahora (lee de nuevo los QVD)"><svg class="th-icon"><use href="#i-refrescar"/></svg></button>
+      </div>
+    </header>
+
+    <main class="th-content" id="contenido">
+      <div class="th-empty"><strong>Cargando el control…</strong>El primer cálculo lee los QVD de QlikView y puede tardar cerca de un minuto.</div>
+    </main>
+  </div>
+</div>
+
+<dialog class="cd-ficha" id="ficha" aria-labelledby="ficha-titulo">
+  <div class="cd-ficha__head">
+    <div><div class="cd-ficha__tipo" id="ficha-tipo"></div><h2 id="ficha-titulo"></h2></div>
+    <button class="th-iconbtn" type="button" data-cerrar aria-label="Cerrar" title="Cerrar (Esc)"><svg class="th-icon"><use href="#i-cerrar"/></svg></button>
+  </div>
+  <div class="cd-ficha__body" id="ficha-cuerpo"></div>
+</dialog>
+
+<script src="th-app.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

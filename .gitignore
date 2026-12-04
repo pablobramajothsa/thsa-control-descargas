@@ -1,0 +1,11 @@
+node_modules/
+.env
+*.log
+__pycache__/
+.venv/
+dist/
+build/
+.DS_Store
+Thumbs.db
+server/.env
+.claude/settings.local.json

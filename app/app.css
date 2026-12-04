@@ -1,0 +1,89 @@
+/* Control de Descargas — complementos sobre th-app.css (solo tokens de la paleta TH) */
+
+.th-content > .th-alert { margin-bottom: 12px; }
+.th-alert a { color: inherit; font-weight: 600; }
+.th-section-title { margin-top: 28px; }
+.cd-mt { margin-top: 14px; }
+.cd-tenue { color: var(--texto-tenue); }
+.cd-ruta { font-size: 11px; word-break: break-all; }
+
+/* KPIs y bloques clicables */
+.cd-kpi { display: block; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.cd-kpi:hover, .cd-bloque:hover { border-color: var(--verde-principal); box-shadow: 0 2px 10px rgba(2, 84, 62, .08); }
+.cd-bloques { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.cd-bloque { display: flex; flex-direction: column; gap: 10px; text-decoration: none; color: inherit; }
+.cd-bloque .th-card__header { margin-bottom: 0; }
+.cd-bloque__total { font-size: 34px; font-weight: 700; color: var(--texto-titulo); font-variant-numeric: tabular-nums; line-height: 1; }
+.cd-bloque__split { display: flex; gap: 18px; color: var(--texto-sec); font-size: 12.5px; }
+.cd-bloque__split span { display: inline-flex; align-items: center; gap: 6px; }
+.cd-bloque__split strong { color: var(--texto-titulo); font-variant-numeric: tabular-nums; }
+.cd-bloque__split .th-icon { width: 16px; height: 16px; }
+.cd-stack { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--superficie-tenue); }
+.cd-stack__a { background: var(--verde-principal); }
+.cd-stack__b { background: var(--teal); }
+
+.cd-fuentes-barras { display: grid; gap: 10px; }
+.cd-hbar { display: grid; grid-template-columns: 90px 1fr 80px; align-items: center; gap: 12px; font-size: 12.5px; }
+.cd-hbar__t { color: var(--texto-label); }
+.cd-hbar__track { height: 12px; background: var(--superficie-tenue); border-radius: 999px; overflow: hidden; }
+.cd-hbar__fill { display: block; height: 100%; background: var(--verde-principal); border-radius: 999px; }
+.cd-hbar__n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--texto-titulo); }
+
+/* Filtros */
+.cd-filtros { margin-bottom: 16px; padding: 16px 18px; }
+.cd-buscar { flex: 2 1 280px !important; }
+.cd-masfiltros { margin-top: 12px; }
+.cd-masfiltros summary { cursor: pointer; color: var(--verde-principal); font-weight: 600; font-size: 13px; }
+.cd-flagfiltros { display: grid; gap: 10px 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin: 12px 0; }
+.cd-flagfiltros .th-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-vista { margin-bottom: 12px; }
+
+/* Tabla principal: más compacta que la estándar porque tiene muchas columnas */
+.cd-tabla .th-table { font-size: 12px; }
+.cd-tabla .th-table th { padding: 0; }
+.cd-tabla .th-table td { padding: 7px 10px; white-space: nowrap; }
+.cd-tabla .th-table td:last-child { white-space: normal; min-width: 180px; }
+.cd-orden { display: block; width: 100%; padding: 10px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: inherit; cursor: pointer; white-space: nowrap; }
+.cd-orden:hover { background: rgba(255, 255, 255, .12); }
+.cd-orden:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.th-table th.cd-c, .th-table td.cd-c { text-align: center; }
+.th-table th.num .cd-orden { text-align: right; }
+.cd-id { font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 600; }
+.cd-obs { display: inline-block; padding: 0 6px; border-radius: 999px; background: var(--amarillo-suave); color: #7a5410; font-size: 10.5px; font-weight: 600; cursor: help; }
+.cd-pagina { align-self: center; padding: 0 8px; font-size: 12px; }
+
+.cd-flag { display: inline-block; min-width: 34px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.5; }
+.cd-flag--ok     { background: var(--verde-suave); color: var(--verde-oscuro); }
+.cd-flag--error  { background: var(--rojo-suave); color: #9c3322; }
+.cd-flag--aviso  { background: var(--amarillo-suave); color: #7a5410; }
+.cd-flag--info   { background: var(--teal-suave); color: #1d6664; }
+.cd-flag--neutro { background: var(--superficie-tenue); color: var(--texto-sec); }
+
+/* Ficha de una CP/CTG */
+.cd-ficha { width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: var(--radio-lg);
+  background: var(--crema); color: var(--texto); box-shadow: 0 20px 60px rgba(0, 0, 0, .25); }
+.cd-ficha::backdrop { background: rgba(28, 30, 31, .45); }
+.cd-ficha__head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 16px 20px;
+  background: var(--superficie); border-bottom: 1px solid var(--borde); }
+.cd-ficha__head h2 { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; color: var(--texto-titulo); }
+.cd-ficha__head .th-iconbtn { margin-left: auto; }
+.cd-ficha__tipo { font-size: 11.5px; color: var(--texto-sec); text-transform: uppercase; letter-spacing: .04em; }
+.cd-ficha__body { padding: 18px 20px 24px; }
+.cd-ficha__flags { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-bottom: 14px; }
+.cd-ficha__flag { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px;
+  background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); }
+.cd-ficha__flag .th-label { font-size: 12px; }
+.cd-ficha__datos { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.cd-ficha__sec { margin-top: 18px; }
+.cd-ficha__sec h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 14.5px; color: var(--texto-titulo); }
+.cd-ficha__sec .th-badge { height: 24px; font-size: 11px; padding: 0 10px; }
+.cd-kv th[scope="row"] { position: static; width: 190px; background: var(--superficie-tenue); color: var(--texto-label); font-weight: 600; padding: 7px 12px; }
+.cd-kv td { padding: 7px 12px; }
+
+@media (max-width: 640px) {
+  .cd-hbar { grid-template-columns: 70px 1fr 60px; }
+  .cd-ficha { width: 100vw; max-height: 100vh; border-radius: 0; }
+}
+@media print {
+  .cd-filtros, .th-pager { display: none !important; }
+}
