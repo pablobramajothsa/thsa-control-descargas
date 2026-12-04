@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node server.js",
     "crear-usuario": "node scripts/crearUsuario.js",
-    "cifrar-env": "node scripts/cifrarEnv.js"
+    "cifrar-env": "node scripts/cifrarEnv.js",
+    "empaquetar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/empaquetar.ps1"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",
