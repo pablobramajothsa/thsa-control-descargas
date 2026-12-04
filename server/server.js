@@ -1,62 +1,62 @@
-// Servidor del Control de Descargas: recalcula el control cada N minutos leyendo los QVD y sirve la app y la API.
-//
-//   GET  /api/estado            parámetros, fuentes, avisos y hora del último cálculo
-//   GET  /api/registros         estado de cada CP/CTG (la app filtra y agrega del lado del navegador)
-//   GET  /api/ficha/:id         filas de cada fuente para una CP/CTG
-//   POST /api/recalcular        fuerza un recálculo
-
-import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
-import { join, normalize, extname } from 'node:path';
-import { config } from './lib/config.js';
+/**
+ * Servidor del Control de Descargas: recalcula el control cada N minutos leyendo los QVD y sirve la app y la API.
+ * Ingreso con Microsoft o con contraseña según el estándar SSO THSA (mismo esquema que ALG CORE).
+ *
+ *   GET  /api/salud              sin sesión: para el monitoreo y el instalador
+ *   POST /api/auth/login         ingreso con contraseña           (routes/auth.js)
+ *   GET  /api/auth/entra/*       ingreso con Microsoft            (routes/auth.js)
+ *   GET  /api/estado             parámetros, fuentes, avisos y hora del último cálculo
+ *   GET  /api/registros          estado de cada CP/CTG (la app filtra y agrega del lado del navegador)
+ *   GET  /api/ficha/:id          filas de cada fuente para una CP/CTG
+ *   POST /api/recalcular         fuerza un recálculo
+ *   /api/usuarios, /api/admin/*  solo administradores             (routes/admin.js)
+ */
+import { config } from './lib/config.js'; // primero: carga server/.env antes que el resto lea process.env
+import './log.js';
+import express from 'express';
+import helmet from 'helmet';
+import { getDb } from './db.js';
+import { requireAuth } from './middleware/auth.js';
+import authRoutes from './routes/auth.js';
+import adminRoutes from './routes/admin.js';
+import { cfg as entraCfg } from './services/entraId.js';
 import { calcularControl, fichaDe } from './lib/control.js';
+import { gzipSync } from 'node:zlib';
+import { join } from 'node:path';
+
+const VERSION = '0.2.0';
+const MIN_ENTRE_RECALCULOS_MS = 2 * 60 * 1000;
 
 let resultado = null;      // último cálculo completo
 let registrosGz = null;    // /api/registros ya serializado y comprimido
 let calculando = null;     // promesa del cálculo en curso
 let ultimoError = null;
-
-const log = (...a) => console.log(new Date().toISOString(), ...a);
+let ultimoFin = 0;
 
 async function recalcular() {
   if (calculando) return calculando;
   calculando = (async () => {
-    log('Recalculando control…');
+    console.log('Recalculando control…');
     try {
       const r = await calcularControl(config);
       resultado = r;
       registrosGz = gzipSync(JSON.stringify({ generado: r.generado, registros: r.registros }));
       ultimoError = null;
-      log(`Listo: ${r.registros.length} CP/CTG en ${(r.duracionMs / 1000).toFixed(1)} s.`, r.avisos.length ? `Avisos: ${r.avisos.join(' | ')}` : '');
+      console.log(`Listo: ${r.registros.length} CP/CTG en ${(r.duracionMs / 1000).toFixed(1)} s.`, r.avisos.length ? `Avisos: ${r.avisos.join(' | ')}` : '');
     } catch (e) {
       ultimoError = e.message;
-      log('Error al recalcular:', e);
+      console.error('Error al recalcular:', e);
     } finally {
       calculando = null;
+      ultimoFin = Date.now();
     }
   })();
   return calculando;
 }
 
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.json': 'application/json; charset=utf-8', '.ico': 'image/x-icon' };
-
-const CABECERAS = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:",
-};
-
-function enviarJson(res, req, codigo, obj) {
-  const cuerpo = Buffer.from(JSON.stringify(obj));
-  const gz = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '') && cuerpo.length > 2048;
-  res.writeHead(codigo, { ...CABECERAS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
-  res.end(gz ? gzipSync(cuerpo) : cuerpo);
-}
-
 function resumenEstado() {
   return {
+    version: VERSION,
     listo: !!resultado,
     calculando: !!calculando,
     error: ultimoError,
@@ -70,60 +70,90 @@ function resumenEstado() {
   };
 }
 
-async function servirEstatico(req, res, ruta) {
-  const rel = ruta === '/' ? 'index.html' : decodeURIComponent(ruta.slice(1));
-  const archivo = normalize(join(config.rutaApp, rel));
-  if (!archivo.startsWith(normalize(config.rutaApp))) { res.writeHead(403); return res.end(); }
-  try {
-    const s = await stat(archivo);
-    if (!s.isFile()) throw new Error('no es archivo');
-    const cuerpo = await readFile(archivo);
-    res.writeHead(200, { ...CABECERAS, 'Content-Type': TIPOS[extname(archivo).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(cuerpo);
-  } catch {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('No encontrado');
+getDb(); // crea la base y las tablas antes de atender
+const app = express();
+app.disable('x-powered-by');
+// Detrás de IIS (ARR) la IP real y el protocolo llegan en X-Forwarded-*.
+app.set('trust proxy', config.trustProxy);
+
+const publicaHttps = /^https:/i.test(entraCfg().baseUrl || '');
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"], // anchos de barras y columnas en atributos style
+      imgSrc: ["'self'", 'data:'],
+      fontSrc: ["'self'"],
+      connectSrc: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'self'"],
+      objectSrc: ["'none'"],
+      ...(publicaHttps ? { upgradeInsecureRequests: [] } : {}),
+    },
+  },
+  hsts: publicaHttps ? { maxAge: 31536000 } : false,
+  crossOriginEmbedderPolicy: false,
+  referrerPolicy: { policy: 'same-origin' },
+}));
+app.use(express.json({ limit: '100kb' }));
+
+// Sin datos de negocio: solo si el servidor está vivo y si pudo leer las fuentes (lo usa el instalador).
+app.get('/api/salud', (req, res) => res.json({
+  ok: true, version: VERSION, listo: !!resultado, calculando: !!calculando,
+  fuentesConError: resultado ? Object.values(resultado.fuentes || {}).filter((f) => f.error).length : null,
+}));
+app.use('/api/auth', authRoutes);
+app.use('/api', adminRoutes);
+
+app.get('/api/estado', requireAuth, (req, res) => res.set('Cache-Control', 'no-store').json(resumenEstado()));
+
+app.get('/api/registros', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!registrosGz) return res.status(503).json({ error: 'El primer cálculo todavía no terminó. Probá de nuevo en un minuto.' });
+  if (req.acceptsEncodings('gzip')) {
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    return res.end(registrosGz);
   }
-}
-
-const servidor = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const ruta = url.pathname;
-  try {
-    if (ruta === '/api/estado' && req.method === 'GET') return enviarJson(res, req, 200, resumenEstado());
-
-    if (ruta === '/api/registros' && req.method === 'GET') {
-      if (!registrosGz) return enviarJson(res, req, 503, { error: 'El primer cálculo todavía no terminó. Probá de nuevo en un minuto.' });
-      if (/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
-        res.writeHead(200, { ...CABECERAS, 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' });
-        return res.end(registrosGz);
-      }
-      return enviarJson(res, req, 200, { generado: resultado.generado, registros: resultado.registros });
-    }
-
-    if (ruta.startsWith('/api/ficha/') && req.method === 'GET') {
-      if (!resultado) return enviarJson(res, req, 503, { error: 'El primer cálculo todavía no terminó.' });
-      const id = decodeURIComponent(ruta.slice('/api/ficha/'.length));
-      const ficha = fichaDe(resultado, id);
-      return ficha ? enviarJson(res, req, 200, ficha) : enviarJson(res, req, 404, { error: `No se encontró la CP/CTG ${id} en el período.` });
-    }
-
-    if (ruta === '/api/recalcular' && req.method === 'POST') {
-      recalcular();
-      return enviarJson(res, req, 202, resumenEstado());
-    }
-
-    if (ruta.startsWith('/api/')) return enviarJson(res, req, 404, { error: 'Ruta inexistente' });
-    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
-    return servirEstatico(req, res, ruta);
-  } catch (e) {
-    log('Error atendiendo', ruta, e);
-    return enviarJson(res, req, 500, { error: 'Error interno' });
-  }
+  res.json({ generado: resultado.generado, registros: resultado.registros });
 });
 
-servidor.listen(config.puerto, config.host, () => {
-  log(`Control de Descargas en http://${config.host}:${config.puerto}  (recalcula cada ${config.minutosRecalculo} min)`);
+app.get('/api/ficha/:id', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!resultado) return res.status(503).json({ error: 'El primer cálculo todavía no terminó.' });
+  const ficha = fichaDe(resultado, String(req.params.id));
+  if (!ficha) return res.status(404).json({ error: `No se encontró la CP/CTG ${req.params.id} en el período.` });
+  res.json(ficha);
+});
+
+app.post('/api/recalcular', requireAuth, (req, res) => {
+  // Cualquier usuario puede pedirlo; el candado evita cálculos en paralelo y el mínimo, que se repitan sin sentido.
+  const espera = ultimoFin + MIN_ENTRE_RECALCULOS_MS - Date.now();
+  if (!calculando && espera > 0 && req.user.rol !== 'admin') {
+    return res.status(429).json({ error: `Se recalculó hace instantes. Probá de nuevo en ${Math.ceil(espera / 1000)} s.` });
+  }
+  console.log(`Recálculo pedido por ${req.user.email}`);
+  recalcular();
+  res.status(202).json(resumenEstado());
+});
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta inexistente' }));
+
+// App web. /login es la misma página: la usa la vuelta de Microsoft (#token=… o #error=…).
+const indice = join(config.rutaApp, 'index.html');
+app.use(express.static(config.rutaApp, { index: 'index.html', setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
+app.get('/login', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(indice));
+
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'El cuerpo del pedido no es JSON válido.' });
+  console.error('Error atendiendo', req.method, req.originalUrl, err);
+  res.status(500).json({ error: 'Error interno' });
+});
+
+app.listen(config.puerto, config.host, () => {
+  console.log(`Control de Descargas ${VERSION} en http://${config.host}:${config.puerto}  (recalcula cada ${config.minutosRecalculo} min)`);
   recalcular();
   setInterval(recalcular, config.minutosRecalculo * 60000);
 });

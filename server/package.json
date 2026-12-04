@@ -1,8 +1,25 @@
 {
   "name": "thsa-control-descargas",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "description": "Control de Descargas (Tomás Hnos.): cruza Algoritmo, Williams, STOP y AFIP por carta de porte. Ingreso con Microsoft (estándar SSO THSA).",
   "type": "module",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.js" }
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "crear-usuario": "node scripts/crearUsuario.js"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "better-sqlite3": "12.11.1",
+    "express": "5.3.0",
+    "helmet": "8.3.0",
+    "jsonwebtoken": "9.0.3"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
+  }
 }

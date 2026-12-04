@@ -17,7 +17,7 @@ const env = (k, def) => process.env[k] ?? def;
 const conBarra = (p) => (p.endsWith('/') || p.endsWith('\\') ? p : p + '/');
 
 export const config = {
-  puerto: Number(env('PUERTO', 3080)),
+  puerto: Number(env('PUERTO', env('PORT', 3080))),
   host: env('HOST', '127.0.0.1'),
   rutaBase: conBarra(env('RUTA_QVD_BASE', '//SRV-QV/D-QV/QLIKVIEW/APPS/COMMON/DATA/_BASE/')),
   rutaMySql: conBarra(env('RUTA_QVD_LOGISTICA', '//SRV-QV/D-QV/QLIKVIEW/APPS/COMMON/DATA/_BASE/MYSQL/LOGISTICA/')),
@@ -27,4 +27,6 @@ export const config = {
   margenEgresos: Number(env('MARGEN_EGRESOS', 60)),   // días antes de la ventana que se leen de egresos
   minutosRecalculo: Number(env('MINUTOS_RECALCULO', 15)),
   rutaApp: join(dirname(raiz), 'app'),
+  // Detrás de IIS en el mismo equipo: confiar solo en el proxy local (loopback).
+  trustProxy: env('TRUST_PROXY', 'loopback'),
 };

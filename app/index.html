@@ -25,6 +25,9 @@
   <symbol id="i-alerta" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
   <symbol id="i-descargar" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></symbol>
   <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-salir" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-usuarios" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-escudo" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
 </svg>
 
 <div class="th-app" data-sidebar="collapsed">
@@ -52,11 +55,18 @@
         </li>
         <li><div class="th-nav__section-sep" role="separator"></div><div class="th-nav__section">Sistema</div></li>
         <li><a class="th-nav__link" href="#/fuentes" data-ruta="fuentes"><svg class="th-icon"><use href="#i-base"/></svg><span class="th-nav__label">Fuentes de datos</span><span class="th-nav__count" id="menu-avisos" hidden></span></a></li>
+        <li class="nav-admin oculto"><a class="th-nav__link" href="#/usuarios" data-ruta="usuarios"><svg class="th-icon"><use href="#i-usuarios"/></svg><span class="th-nav__label">Usuarios</span></a></li>
+        <li class="nav-admin oculto"><a class="th-nav__link" href="#/sso" data-ruta="sso"><svg class="th-icon"><use href="#i-escudo"/></svg><span class="th-nav__label">Microsoft (SSO)</span></a></li>
       </ul>
     </nav>
 
     <div class="th-sidebar__footer">
-      <div class="th-version" id="version">v0.1.0</div>
+      <div class="th-user">
+        <span class="th-avatar" id="u-ini" aria-hidden="true">·</span>
+        <span class="th-user__info"><span class="th-user__name" id="u-name">Sin sesión</span><span class="th-user__role" id="u-role"></span></span>
+        <button class="th-iconbtn th-iconbtn--sidebar th-user__action oculto" id="salir" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" data-th-tip><svg class="th-icon"><use href="#i-salir"/></svg></button>
+      </div>
+      <div class="th-version" id="version">v0.2.0</div>
     </div>
   </aside>
 
@@ -94,6 +104,21 @@
   </div>
   <div class="cd-ficha__body" id="ficha-cuerpo"></div>
 </dialog>
+
+<div class="login oculto" id="login" role="dialog" aria-modal="true" aria-labelledby="login-titulo">
+  <div class="login__card">
+    <img class="login__logo" src="logos/th_horizontal_color.png" alt="Tomás Hnos.">
+    <div><h1 id="login-titulo">Control de Descargas</h1><p>Cartas de porte y CTG contra Algoritmo, Williams, STOP y AFIP.</p></div>
+    <div class="th-alert th-alert--error oculto" id="login-error" role="alert"></div>
+    <button class="th-btn th-btn--primario" type="button" id="btn-ms"><span class="ms" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Entrar con Microsoft</button>
+    <div class="login__sep">o con usuario y contraseña</div>
+    <form id="form-login" autocomplete="on">
+      <label class="th-field"><span class="th-label">Correo</span><input class="th-input" type="email" name="email" autocomplete="username" required></label>
+      <label class="th-field"><span class="th-label">Contraseña</span><input class="th-input" type="password" name="password" autocomplete="current-password" required></label>
+      <button class="th-btn th-btn--secundario" type="submit">Entrar</button>
+    </form>
+  </div>
+</div>
 
 <script src="th-app.js"></script>
 <script src="app.js"></script>

@@ -42,7 +42,7 @@
   // ------------------------------------------------------------------ estado
 
   var S = {
-    estado: null, registros: [], generado: null,
+    estado: null, registros: [], generado: null, token: '', yo: null, sso: null,
     filtros: {}, q: '', desde: '', hasta: '', especie: '', soloMostrar: true, vista: null,
     orden: { k: 'fEnvio', dir: -1 }, pagina: 0,
   };
@@ -64,11 +64,31 @@
     return r.id;
   }
 
+  // Rutas relativas ("api/…"): funciona igual en la raíz del sitio, en /login y si IIS publica la app en un subdirectorio.
   function api(ruta, opciones) {
-    return fetch(ruta, opciones).then(function (r) {
-      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+    opciones = opciones || {};
+    var cab = { 'Content-Type': 'application/json' };
+    if (S.token) cab.Authorization = 'Bearer ' + S.token;
+    return fetch(ruta.replace(/^\//, ''), {
+      method: opciones.method || 'GET', cache: 'no-store', headers: cab,
+      body: opciones.body === undefined ? undefined : JSON.stringify(opciones.body),
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        if (r.status === 401 && S.yo) cerrarSesion('vencida');
+        if (!r.ok) { var e = new Error((j && j.error) || ('El servidor respondió ' + r.status)); e.status = r.status; throw e; }
+        return j;
+      });
     });
   }
+
+  function toast(msg, error) {
+    var t = document.createElement('div');
+    t.className = 'cd-toast' + (error ? ' cd-toast--error' : '');
+    t.setAttribute('role', 'status'); t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, error ? 6000 : 2500);
+  }
+  function esAdmin() { return !!(S.yo && S.yo.rol === 'admin'); }
 
   function flagCelda(k, v) {
     var f = FLAG[k];
@@ -188,8 +208,9 @@
   }
 
   function kpi(label, valor, sub, href, clase) {
-    return '<a class="th-kpi cd-kpi" href="' + href + '"><div class="th-kpi__label">' + esc(label) + '</div><div class="th-kpi__value">' + valor +
-      '</div><div class="th-kpi__trend ' + (clase || '') + '">' + esc(sub) + '</div></a>';
+    var tag = href ? 'a' : 'div';
+    return '<' + tag + ' class="th-kpi' + (href ? ' cd-kpi" href="' + href : '') + '"><div class="th-kpi__label">' + esc(label) + '</div><div class="th-kpi__value">' + valor +
+      '</div><div class="th-kpi__trend ' + (clase || '') + '">' + esc(sub) + '</div></' + tag + '>';
   }
   function barra(a, b) {
     var t = a + b || 1;
@@ -345,7 +366,7 @@
     $('#ficha-tipo').textContent = /^\d+$/.test(id) ? 'CTG' : 'Carta de porte';
     $('#ficha-cuerpo').innerHTML = '<div class="th-empty"><strong>Cargando…</strong></div>';
     if (!dlg.open) dlg.showModal();
-    api('/api/ficha/' + encodeURIComponent(id)).then(function (f) {
+    api('api/ficha/' + encodeURIComponent(id)).then(function (f) {
       var r = f.registro;
       var h = '<div class="cd-ficha__flags">' + FLAGS.map(function (fl) {
         return '<div class="cd-ficha__flag"><span class="th-label">' + esc(fl.largo) + '</span>' + flagCelda(fl.k, r[fl.k]) + '</div>';
@@ -425,6 +446,12 @@
   function render() {
     var partes = (location.hash.replace(/^#\/?/, '') || 'resumen').split('/');
     var ruta = partes[0];
+    if (!S.yo) return;
+    if ((ruta === 'usuarios' || ruta === 'sso') && esAdmin()) {
+      marcarMenu(ruta);
+      if (ruta === 'usuarios') pantallaUsuarios(); else pantallaSso();
+      return;
+    }
     if (!S.registros.length && S.estado && !S.estado.listo) return; // sigue el mensaje de carga
     if (ruta === 'general') { marcarMenu('general'); pantallaGeneral(null); }
     else if (ruta === 'vista' && VISTA[partes[1]]) { marcarMenu('vista/' + partes[1]); pantallaGeneral(partes[1]); }
@@ -444,11 +471,11 @@
   }
 
   function cargarEstado() {
-    return api('/api/estado').then(function (e) { S.estado = e; chipActualizado(); return e; });
+    return api('api/estado').then(function (e) { S.estado = e; chipActualizado(); return e; });
   }
 
   function cargarRegistros() {
-    return api('/api/registros').then(function (d) { S.registros = d.registros; S.generado = d.generado; });
+    return api('api/registros').then(function (d) { S.registros = d.registros; S.generado = d.generado; });
   }
 
   var sondeo = null;
@@ -457,20 +484,303 @@
       if (e.listo && e.generado !== S.generado) {
         return cargarRegistros().then(function () {
           // No redibujar si el usuario está escribiendo en un filtro
-          if (!document.activeElement || !/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) render();
+          var r0 = location.hash.replace(/^#\/?/, '').split('/')[0];
+          var editando = document.activeElement && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+          if (!editando && r0 !== 'usuarios' && r0 !== 'sso') render();
         });
       }
-      if (!e.listo) {
+      if (!e.listo && !/^#\/(usuarios|sso)/.test(location.hash)) {
         $('#contenido').innerHTML = e.error
           ? '<div class="th-alert th-alert--error"><svg class="th-icon"><use href="#i-alerta"/></svg>No se pudo calcular el control: ' + esc(e.error) + '</div>'
           : '<div class="th-empty"><strong>Calculando el control…</strong>El primer cálculo lee los QVD de QlikView y puede tardar cerca de un minuto.</div>';
       }
     }).catch(function (err) {
+      if (err.status === 401) return;
       $('#chip-actualizado').textContent = 'Sin conexión con el servidor';
       console.error(err);
     }).then(function () {
       clearTimeout(sondeo);
+      if (!S.yo) return;
       sondeo = setTimeout(ciclo, S.estado && (S.estado.calculando || !S.estado.listo) ? 5000 : 60000);
+    });
+  }
+
+  // ------------------------------------------------------------------ sesión (estándar SSO THSA, igual que ALG CORE)
+
+  var TOKEN_KEY = 'control-descargas.token';
+  function almacen(tipo) {
+    return {
+      get: function (k) { try { return window[tipo].getItem(k); } catch (e) { return null; } },
+      set: function (k, v) { try { if (v == null) window[tipo].removeItem(k); else window[tipo].setItem(k, v); } catch (e) { /* sin storage */ } },
+    };
+  }
+  var LS = almacen('localStorage'), SS = almacen('sessionStorage');
+
+  // La vuelta de Microsoft llega a /login#token=… (o #error=…, #sso=no_disponible): se lee y se limpia la dirección.
+  function leerFragmento() {
+    var h = location.hash.slice(1), q = {};
+    if (/(^|&)(token|error|sso)=/.test(h)) new URLSearchParams(h).forEach(function (v, k) { q[k] = v; });
+    var ruta = location.pathname.replace(/\/login\/?$/, '/');
+    if (q.token || q.error || q.sso || ruta !== location.pathname) {
+      history.replaceState(null, '', ruta + (q.token || q.error || q.sso ? '#/resumen' : location.hash));
+    }
+    return q;
+  }
+
+  var ERR_LOGIN = {
+    no_configurado: 'El ingreso con Microsoft no está configurado en este servidor. Entrá con usuario y contraseña o consultá con Sistemas.',
+    microsoft: 'Microsoft no pudo completar el ingreso. Probá de nuevo.',
+    estado_invalido: 'El intento de ingreso venció o ya se usó. Probá de nuevo.',
+    sin_codigo: 'Microsoft no devolvió la autorización. Probá de nuevo.',
+    sin_email: 'Tu cuenta de Microsoft no tiene un correo asociado. Consultá con Sistemas.',
+    no_habilitado: 'Tu cuenta ({email}) todavía no está habilitada en Control de Descargas. Pedile el alta a Sistemas.',
+    desactivado: 'Tu usuario ({email}) está desactivado. Consultá con Sistemas.',
+    fallo_validacion: 'No se pudo validar tu ingreso con Microsoft. Probá de nuevo; si sigue pasando, consultá con Sistemas.',
+    vencida: 'Tu sesión venció. Volvé a entrar.',
+  };
+
+  function errorLogin(msg) { var e = $('#login-error'); e.textContent = msg || ''; e.classList.toggle('oculto', !msg); }
+
+  function pantallaLogin(frag) {
+    frag = frag || {};
+    var ok = !!(S.sso && S.sso.configurado);
+    // Ingreso silencioso (prompt=none) una sola vez por pestaña: si ya hay sesión de Microsoft, entra sin pedir nada.
+    if (ok && !frag.error && !frag.sso && !SS.get('sso-omitir')) {
+      SS.set('sso-omitir', '1');
+      $('#contenido').innerHTML = '<div class="th-empty"><strong>Conectando con Microsoft…</strong></div>';
+      irAMicrosoft(true);
+      return;
+    }
+    $('#login').classList.remove('oculto');
+    errorLogin(frag.error ? (ERR_LOGIN[frag.error] || 'No se pudo entrar. Probá de nuevo.').replace('{email}', frag.email || 'sin correo') : '');
+    var b = $('#btn-ms');
+    b.disabled = !ok;
+    b.classList.toggle('oculto', !!(S.sso && S.sso.activo === false));
+    b.title = ok ? '' : 'El ingreso con Microsoft no está configurado en este servidor';
+    $('.login__sep').textContent = b.classList.contains('oculto') ? 'Ingresá con tu usuario y contraseña' : 'o con usuario y contraseña';
+    (ok ? b : $('#form-login [name=email]')).focus();
+  }
+
+  function irAMicrosoft(silencioso) {
+    api('api/auth/entra/inicio' + (silencioso ? '?silencioso=1' : ''))
+      .then(function (r) { location.assign(r.url); })
+      .catch(function (e) { $('#login').classList.remove('oculto'); errorLogin(e.message); });
+  }
+
+  function entrar() {
+    $('#login').classList.add('oculto'); errorLogin('');
+    var y = S.yo, n = String(y.nombre || y.email || '?').trim();
+    $('#u-name').textContent = n; $('#u-ini').textContent = n.charAt(0).toUpperCase();
+    $('#u-role').textContent = esAdmin() ? 'Administrador' : 'Usuario';
+    $('#salir').classList.remove('oculto');
+    document.querySelectorAll('.nav-admin').forEach(function (li) { li.classList.toggle('oculto', !esAdmin()); });
+    if (!S.registros.length) $('#contenido').innerHTML = '<div class="th-empty"><strong>Cargando el control…</strong>El primer cálculo lee los QVD de QlikView y puede tardar cerca de un minuto.</div>';
+    render();
+    ciclo();
+  }
+
+  function cerrarSesion(motivo) {
+    clearTimeout(sondeo);
+    S.yo = null; S.token = ''; LS.set(TOKEN_KEY, null);
+    S.registros = []; S.generado = null; S.estado = null;
+    SS.set('sso-omitir', '1'); // que no vuelva a entrar solo con la sesión de Microsoft
+    $('#salir').classList.add('oculto');
+    document.querySelectorAll('.nav-admin').forEach(function (li) { li.classList.add('oculto'); });
+    $('#u-name').textContent = 'Sin sesión'; $('#u-ini').textContent = '·'; $('#u-role').textContent = '';
+    $('#chip-actualizado').textContent = '';
+    if ($('#ficha').open) $('#ficha').close();
+    $('#contenido').innerHTML = '';
+    pantallaLogin(motivo ? { error: motivo } : {});
+  }
+
+  function iniciar() {
+    var frag = leerFragmento();
+    fetch('api/auth/entra/estado', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (sso) {
+        S.sso = sso;
+        S.token = frag.token || LS.get(TOKEN_KEY) || '';
+        return S.token ? api('api/auth/yo').catch(function () { return null; }) : null;
+      })
+      .then(function (yo) {
+        S.yo = yo;
+        if (!yo) { S.token = ''; LS.set(TOKEN_KEY, null); pantallaLogin(frag); return; }
+        LS.set(TOKEN_KEY, S.token); SS.set('sso-omitir', null);
+        entrar();
+      });
+  }
+
+  // ------------------------------------------------------------------ administración: usuarios
+
+  function fechaHoraSql(s) { return s ? fechaHora(String(s).replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(s) ? '' : 'Z')) : ''; }
+  function estado(t, tipo) { return '<span class="th-status th-status--' + tipo + '">' + esc(t) + '</span>'; }
+  var ORIGEN = { automatica: 'alta automática', directorio: 'alta desde el directorio', manual: 'alta manual', consola: 'alta por consola' };
+
+  function pantallaUsuarios() {
+    setTitulo([{ t: 'Sistema' }], 'Usuarios');
+    var cont = $('#contenido');
+    cont.innerHTML = '<div class="th-empty"><strong>Cargando usuarios…</strong></div>';
+    api('api/usuarios').then(function (U) {
+      if (location.hash.indexOf('#/usuarios') !== 0) return;
+      var activos = U.filter(function (u) { return u.activo; }).length;
+      var admins = U.filter(function (u) { return u.activo && u.rol === 'admin'; }).length;
+      var filas = U.map(function (u) {
+        var via = [u.vinculado_entra ? 'Microsoft' : '', u.tiene_password ? 'Contraseña' : ''].filter(Boolean).join(' · ');
+        return '<tr' + (u.activo ? '' : ' class="cd-inactivo"') + '>' +
+          '<td><strong>' + esc(u.nombre) + '</strong><div class="cd-tenue">' + esc(u.email) + ' · ' + esc(ORIGEN[u.alta_origen] || '') + '</div></td>' +
+          '<td>' + esc(u.departamento || '—') + '</td>' +
+          '<td>' + estado(u.rol === 'admin' ? 'Administrador' : 'Usuario', u.rol === 'admin' ? 'info' : 'neutro') + '</td>' +
+          '<td><select class="th-select" data-u-rol="' + u.id + '" aria-label="Regla de rol de ' + esc(u.nombre) + '">' +
+            '<option value="auto"' + (u.rol_manual ? '' : ' selected') + '>Automático (por departamento)</option>' +
+            '<option value="admin"' + (u.rol_manual && u.rol === 'admin' ? ' selected' : '') + '>Fijo: administrador</option>' +
+            '<option value="usuario"' + (u.rol_manual && u.rol === 'usuario' ? ' selected' : '') + '>Fijo: usuario</option></select></td>' +
+          '<td><label class="th-check"><input type="checkbox" data-u-activo="' + u.id + '"' + (u.activo ? ' checked' : '') + '> Activo</label></td>' +
+          '<td>' + (via ? esc(via) : '<span class="cd-tenue">Microsoft (al primer ingreso)</span>') + '</td>' +
+          '<td class="num">' + (esc(fechaHoraSql(u.ultimo_login_entra)) || '<span class="cd-tenue">—</span>') + '</td></tr>';
+      }).join('');
+      var ssoOk = S.sso && S.sso.configurado;
+      cont.innerHTML =
+        '<div class="th-kpis cd-mb">' + kpi('Usuarios activos', num(activos), '', null) + kpi('Administradores', num(admins), '', null) + '</div>' +
+        '<div class="th-alert th-alert--info cd-mb"><svg class="th-icon"><use href="#i-info"/></svg>Con rol automático, quien es del departamento configurado en Microsoft (SSO) entra como administrador y el resto como usuario; se recalcula en cada ingreso. Un rol fijo no cambia con el departamento.</div>' +
+        '<div class="th-split"><div class="th-table-wrap"><table class="th-table cd-tabla-admin"><thead><tr><th>Persona</th><th>Departamento</th><th>Rol actual</th><th>Regla de rol</th><th>Estado</th><th>Ingresa con</th><th class="num">Último ingreso con Microsoft</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+        '<aside class="th-stack">' +
+          '<section class="th-card"><div class="th-card__header"><h2 class="th-card__title">Agregar desde Microsoft</h2></div>' +
+            (ssoOk ? '<label class="th-field"><span class="th-label">Buscar en el directorio</span><input class="th-input" id="dir-q" placeholder="Nombre o correo (mínimo 2 letras)" autocomplete="off"></label><div id="dir-res" class="th-stack cd-mt"></div>'
+              : '<p class="cd-tenue">Disponible cuando el ingreso con Microsoft esté configurado y habilitado (Sistema → Microsoft (SSO)).</p>') +
+          '</section>' +
+          '<section class="th-card"><div class="th-card__header"><div><h2 class="th-card__title">Alta manual</h2><p class="th-card__subtitle">Para quien no está en el directorio o necesita contraseña.</p></div></div>' +
+            '<form id="alta-manual" class="cd-form">' +
+              '<label class="th-field"><span class="th-label">Correo</span><input class="th-input" name="email" type="email" required></label>' +
+              '<label class="th-field"><span class="th-label">Nombre</span><input class="th-input" name="nombre"></label>' +
+              '<label class="th-field"><span class="th-label">Rol</span><select class="th-select" name="rol"><option value="">Automático</option><option value="admin">Administrador</option><option value="usuario">Usuario</option></select></label>' +
+              '<label class="th-field"><span class="th-label">Contraseña (opcional, 10 caracteres o más)</span><input class="th-input" name="password" type="password" autocomplete="new-password"></label>' +
+              '<button class="th-btn th-btn--primario" type="submit">Agregar usuario</button></form></section>' +
+        '</aside></div>';
+
+      cont.querySelectorAll('[data-u-rol]').forEach(function (sel) {
+        sel.addEventListener('change', function () { cambiarUsuario(sel.dataset.uRol, { rol: sel.value }); });
+      });
+      cont.querySelectorAll('[data-u-activo]').forEach(function (chk) {
+        chk.addEventListener('change', function () { cambiarUsuario(chk.dataset.uActivo, { activo: chk.checked }); });
+      });
+      var q = $('#dir-q');
+      if (q) q.addEventListener('input', function () { buscarDirectorio(q.value); });
+      $('#alta-manual').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var f = e.target;
+        api('api/usuarios', { method: 'POST', body: { email: f.email.value.trim(), nombre: f.nombre.value.trim(), rol: f.rol.value || undefined, password: f.password.value || undefined } })
+          .then(function () { toast('Usuario agregado'); pantallaUsuarios(); })
+          .catch(function (err) { toast(err.message, true); });
+      });
+    }).catch(function (e) {
+      cont.innerHTML = '<div class="th-alert th-alert--error"><svg class="th-icon"><use href="#i-alerta"/></svg>' + esc(e.message) + '</div>';
+    });
+  }
+
+  var dirTimer = null, dirRes = [];
+  function buscarDirectorio(q) {
+    clearTimeout(dirTimer);
+    var box = $('#dir-res');
+    if (q.trim().length < 2) { box.innerHTML = ''; return; }
+    dirTimer = setTimeout(function () {
+      box.innerHTML = '<p class="cd-tenue">Buscando…</p>';
+      api('api/admin/entra/directorio?buscar=' + encodeURIComponent(q.trim())).then(function (r) {
+        dirRes = r.resultados || [];
+        box.innerHTML = dirRes.length ? dirRes.map(function (p, i) {
+          return '<div class="th-datarow cd-dir"><span><strong>' + esc(p.nombre) + '</strong><br><span class="cd-tenue">' + esc(p.email) + ' · ' + esc(p.departamento || 'sin departamento') + '</span></span>' +
+            (p.yaEnApp ? estado('Ya está', 'neutro') : '<button class="th-btn th-btn--secundario th-btn--sm" type="button" data-alta="' + i + '">Agregar (' + (p.rolSugerido === 'admin' ? 'admin' : 'usuario') + ')</button>') + '</div>';
+        }).join('') : '<p class="cd-tenue">No hay coincidencias.</p>';
+        box.querySelectorAll('[data-alta]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var p = dirRes[Number(b.dataset.alta)];
+            b.disabled = true;
+            api('api/usuarios', { method: 'POST', body: { email: p.email, nombre: p.nombre, departamento: p.departamento, entra_oid: p.oid } })
+              .then(function () { toast(p.nombre + ' agregado'); pantallaUsuarios(); })
+              .catch(function (err) { toast(err.message, true); b.disabled = false; });
+          });
+        });
+      }).catch(function (e) { box.innerHTML = '<div class="th-alert th-alert--error">' + esc(e.message) + '</div>'; });
+    }, 400);
+  }
+
+  function cambiarUsuario(id, body) {
+    api('api/usuarios/' + id, { method: 'PUT', body: body })
+      .then(function () { toast('Usuario actualizado'); })
+      .catch(function (e) { toast(e.message, true); })
+      .then(function () {
+        if (Number(id) !== S.yo.id) return null;
+        return api('api/auth/yo').then(function (y) { S.yo = y; }).catch(function () { /* sesión vencida: ya se mostró el ingreso */ });
+      })
+      .then(function () { if (S.yo) pantallaUsuarios(); });
+  }
+
+  // ------------------------------------------------------------------ administración: Microsoft (SSO)
+
+  function pantallaSso() {
+    setTitulo([{ t: 'Sistema' }], 'Microsoft (SSO)');
+    var cont = $('#contenido');
+    cont.innerHTML = '<div class="th-empty"><strong>Cargando configuración…</strong></div>';
+    api('api/admin/entra-config').then(function (c) { if (location.hash.indexOf('#/sso') === 0) dibujarSso(c); })
+      .catch(function (e) { cont.innerHTML = '<div class="th-alert th-alert--error"><svg class="th-icon"><use href="#i-alerta"/></svg>' + esc(e.message) + '</div>'; });
+  }
+
+  function dibujarSso(c) {
+    var cont = $('#contenido');
+    function org(k) {
+      return c.origen && c.origen[k] ? '<span class="cd-tenue"> · ' + (c.origen[k] === 'pantalla' ? 'cargado en esta pantalla' : 'tomado del archivo .env del servidor') + '</span>' : '';
+    }
+    var venc = c.dias_para_vencer == null ? ''
+      : c.dias_para_vencer < 0 ? '<div class="th-alert th-alert--error cd-mb"><svg class="th-icon"><use href="#i-alerta"/></svg>El secreto venció el ' + esc(fecha(c.secret_vence)) + '. Nadie puede entrar con Microsoft hasta cargar uno nuevo.</div>'
+      : c.dias_para_vencer <= 60 ? '<div class="th-alert th-alert--aviso cd-mb"><svg class="th-icon"><use href="#i-alerta"/></svg>El secreto vence el ' + esc(fecha(c.secret_vence)) + ' (en ' + num(c.dias_para_vencer) + ' días). Pedile a Sistemas uno nuevo y cargalo acá.</div>' : '';
+    var est = c.configurado ? estado('Habilitado', 'ok')
+      : !c.activo ? estado('Desactivado', 'neutro') + ' <span class="cd-tenue">' + ((c.faltan || []).length ? 'Además falta: ' + esc(c.faltan.join(', ')) : 'Los datos están completos; por ahora se entra solo con contraseña.') + '</span>'
+      : estado('Incompleto', 'error') + ' <span class="cd-tenue">Falta: ' + esc((c.faltan || []).join(', ')) + '</span>';
+    cont.innerHTML = venc +
+      '<div class="th-split"><section class="th-card"><div class="th-card__header"><div><h2 class="th-card__title">Registro de la aplicación en Microsoft Entra ID</h2>' +
+        '<p class="th-card__subtitle">Lo que se guarda acá tiene prioridad sobre el archivo .env del servidor. Los cambios rigen desde el próximo ingreso.</p></div></div>' +
+      '<form id="form-sso" class="cd-form">' +
+        '<label class="th-check"><input type="checkbox" name="entra_activo"' + (c.activo ? ' checked' : '') + '> Ingreso con Microsoft habilitado <span class="cd-tenue">(habilitalo recién cuando la URI de redirección esté registrada en Entra)</span></label>' +
+        '<label class="th-field"><span class="th-label">Id. de directorio (inquilino)' + org('tenant_id') + '</span><input class="th-input" name="tenant_id" value="' + esc(c.tenant_id) + '" spellcheck="false"></label>' +
+        '<label class="th-field"><span class="th-label">Id. de aplicación (cliente)' + org('client_id') + '</span><input class="th-input" name="client_id" value="' + esc(c.client_id) + '" spellcheck="false"></label>' +
+        '<label class="th-field"><span class="th-label">Secreto de cliente' + org('secret') + '</span><input class="th-input" name="client_secret" type="password" autocomplete="new-password" placeholder="' + (c.secret_configurado ? 'Guardado (' + esc(c.secret_masked) + '). Dejalo vacío para no cambiarlo.' : 'Sin cargar') + '"></label>' +
+        '<div class="th-grid th-grid--2">' +
+          '<label class="th-field"><span class="th-label">Vencimiento del secreto</span><input class="th-input" name="secret_vence" type="date" value="' + esc(c.secret_vence || '') + '"></label>' +
+          '<label class="th-field"><span class="th-label">Dirección pública de la app' + org('app_base_url') + '</span><input class="th-input" name="app_base_url" value="' + esc(c.app_base_url) + '" placeholder="https://controldescargas.tomashnos.com.ar"></label></div>' +
+        '<label class="th-field"><span class="th-label">Departamentos de Microsoft que son administradores (separados por coma)</span><input class="th-input" name="admin_departamentos" value="' + esc(c.admin_departamentos) + '"></label>' +
+        '<label class="th-check"><input type="checkbox" name="alta_automatica"' + (c.alta_automatica ? ' checked' : '') + '> Dar de alta automáticamente como usuario a cualquier persona de la organización que entre con Microsoft</label>' +
+        '<div class="th-toolbar__actions"><button class="th-btn th-btn--primario" type="submit">Guardar</button><button class="th-btn th-btn--secundario" type="button" id="sso-probar">Probar conexión con Microsoft</button></div>' +
+        '<div id="sso-prueba"></div></form></section>' +
+      '<aside class="th-stack"><section class="th-card"><div class="th-card__header"><h2 class="th-card__title">Estado</h2></div>' +
+        '<p>' + est + '</p>' +
+        '<h3 class="th-label cd-mt">URI de redirección a registrar en Entra (plataforma Web)</h3>' +
+        '<code class="cd-code">' + esc(c.redirect_uri || 'Cargá la dirección pública de la app') + '</code>' +
+        '<p class="cd-tenue cd-mt">Permisos delegados: openid, profile, email y User.Read (para leer el departamento). Para buscar en el directorio desde Usuarios hace falta además el permiso de aplicación User.ReadBasic.All con consentimiento del administrador.</p>' +
+      '</section></aside></div>';
+
+    $('#form-sso').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = e.target, body = {};
+      ['tenant_id', 'client_id', 'app_base_url', 'admin_departamentos'].forEach(function (n) {
+        if (f[n].value.trim() !== String(c[n] == null ? '' : c[n])) body[n] = f[n].value.trim();
+      });
+      if (f.secret_vence.value !== (c.secret_vence || '')) body.secret_vence = f.secret_vence.value;
+      if (f.client_secret.value.trim()) body.client_secret = f.client_secret.value.trim();
+      if (f.alta_automatica.checked !== !!c.alta_automatica) body.alta_automatica = f.alta_automatica.checked;
+      if (f.entra_activo.checked !== !!c.activo) body.entra_activo = f.entra_activo.checked;
+      if (!Object.keys(body).length) { toast('No hay cambios para guardar.'); return; }
+      api('api/admin/entra-config', { method: 'PUT', body: body })
+        .then(function (nc) {
+          toast('Configuración guardada'); dibujarSso(nc);
+          return fetch('api/auth/entra/estado', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) { S.sso = s; });
+        })
+        .catch(function (err) { toast(err.message, true); });
+    });
+    $('#sso-probar').addEventListener('click', function () {
+      var box = $('#sso-prueba');
+      box.innerHTML = '<p class="cd-tenue">Probando…</p>';
+      api('api/admin/entra-config/probar', { method: 'POST' }).then(function (r) {
+        box.innerHTML = '<div class="th-alert th-alert--' + (r.ok ? 'ok' : 'error') + '">' + esc(r.mensaje) + '</div>';
+      }).catch(function (e) { box.innerHTML = '<div class="th-alert th-alert--error">' + esc(e.message) + '</div>'; });
     });
   }
 
@@ -481,8 +791,22 @@
   }).join('');
   $('#ficha').addEventListener('click', function (e) { if (e.target === e.currentTarget || e.target.closest('[data-cerrar]')) $('#ficha').close(); });
   $('#btn-recalcular').addEventListener('click', function () {
-    api('/api/recalcular', { method: 'POST' }).then(function (e) { S.estado = e; chipActualizado(); clearTimeout(sondeo); sondeo = setTimeout(ciclo, 3000); });
+    api('api/recalcular', { method: 'POST' })
+      .then(function (e) { S.estado = e; chipActualizado(); clearTimeout(sondeo); sondeo = setTimeout(ciclo, 3000); })
+      .catch(function (e) { if (e.status !== 401) toast(e.message, true); });
   });
+  $('#btn-ms').addEventListener('click', function () { errorLogin(''); irAMicrosoft(false); });
+  $('#form-login').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target, b = f.querySelector('button');
+    b.disabled = true; errorLogin('');
+    api('api/auth/login', { method: 'POST', body: { email: f.email.value.trim(), password: f.password.value } })
+      .then(function (r) { S.token = r.token; return api('api/auth/yo'); })
+      .then(function (y) { S.yo = y; LS.set(TOKEN_KEY, S.token); SS.set('sso-omitir', null); f.reset(); entrar(); })
+      .catch(function (err) { S.token = ''; errorLogin(err.message); })
+      .then(function () { b.disabled = false; });
+  });
+  $('#salir').addEventListener('click', function () { cerrarSesion(); });
   window.addEventListener('hashchange', render);
-  ciclo();
+  iniciar();
 })();

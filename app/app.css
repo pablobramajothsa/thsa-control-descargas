@@ -87,3 +87,33 @@
 @media print {
   .cd-filtros, .th-pager { display: none !important; }
 }
+
+/* Ingreso (estándar SSO THSA, mismo diseño que ALG CORE) */
+.oculto { display: none !important; }
+.login { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 24px; background: var(--crema); }
+.login__card { width: min(420px, 100%); background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; padding: 32px;
+  display: grid; gap: 16px; box-shadow: 0 12px 32px rgba(2, 84, 62, .08); }
+.login__logo { height: 44px; justify-self: start; }
+.login h1 { margin: 0; font-size: 20px; color: var(--verde-oscuro); }
+.login p { margin: 0; color: var(--texto-sec); }
+.login .th-btn { width: 100%; justify-content: center; }
+.login__sep { display: flex; align-items: center; gap: 10px; color: var(--texto-tenue); font-size: 11.5px; }
+.login__sep::before, .login__sep::after { content: ""; flex: 1; border-top: 1px solid var(--borde); }
+.login form { display: grid; gap: 12px; }
+.ms { width: 16px; height: 16px; display: inline-grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-right: 4px; }
+.ms i:nth-child(1) { background: #f25022; } .ms i:nth-child(2) { background: #7fba00; }
+.ms i:nth-child(3) { background: #00a4ef; } .ms i:nth-child(4) { background: #ffb900; }
+
+.cd-toast { position: fixed; right: 20px; bottom: 20px; z-index: 90; max-width: 360px; padding: 12px 16px; border-radius: 8px;
+  background: var(--verde-oscuro); color: #fff; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.cd-toast--error { background: #9c3322; }
+
+/* Administración */
+.cd-mb { margin-bottom: 14px; }
+.cd-inactivo { opacity: .55; }
+.cd-tabla-admin td { vertical-align: middle; }
+.cd-tabla-admin .th-select { height: 32px; min-width: 190px; }
+.cd-dir { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cd-form { display: grid; gap: 12px; }
+.cd-form .th-check { align-items: flex-start; }
+.cd-code { display: block; padding: 8px 10px; border-radius: var(--radio); background: var(--superficie-tenue); font-size: 12px; word-break: break-all; }

@@ -9,3 +9,8 @@ build/
 Thumbs.db
 server/.env
 .claude/settings.local.json
+server/data/
+server/logs/
+*.db
+*.db-wal
+*.db-shm
