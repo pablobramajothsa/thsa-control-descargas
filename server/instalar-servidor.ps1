@@ -21,7 +21,8 @@
   8. Con -UrlPublica https: sitio de IIS para ese nombre que reenvía a Node, enlace https con el certificado
      del servidor que corresponda (por ejemplo *.tomashnos.com.ar) y redirección de http a https.
      Requiere los módulos URL Rewrite y Application Request Routing (ARR) de IIS.
-  9. Opcional: regla de firewall para entrar directo a Node (-AbrirFirewall).
+  9. Sin -UrlPublica (sin IIS), Node queda publicado directo en la red, http://IP:puerto, con una regla de firewall.
+     Al actualizar sin parámetros se conservan la dirección y el Instant Client de la instalación anterior.
   Se puede volver a correr para actualizar: detiene el servidor, copia lo nuevo y lo vuelve a levantar.
 
 .EXAMPLE
@@ -55,7 +56,7 @@ param(
   # Huella del certificado para el enlace https. Si no se indica, se busca en el almacén del equipo uno vigente
   # para el nombre (o comodín, por ejemplo *.tomashnos.com.ar) y se usa el que vence más tarde.
   [string]$CertThumbprint = '',
-  # Abre el puerto de Node en el firewall y lo hace escuchar en todas las interfaces (solo si se entra directo, sin IIS).
+  # Publica Node directo en la red (todas las interfaces + firewall). Es lo que pasa sin -UrlPublica; con IIS, para ambos.
   [switch]$AbrirFirewall,
   # Solo copia, instala dependencias y arma el .env: no crea tarea, sitio ni firewall (no requiere administrador).
   [switch]$SinServicio,
@@ -86,6 +87,26 @@ $esAdmin = $identidad.IsInRole([Security.Principal.WindowsBuiltInRole]::Administ
 if (-not $SinServicio -and -not $esAdmin) {
   throw 'Abrí PowerShell como administrador (o usá -SinServicio para solo copiar e instalar dependencias).'
 }
+# Instalación anterior: al actualizar sin parámetros se conservan el Instant Client y la dirección con que se publicó.
+$envPrevio = @{}
+$envPrevioPath = Join-Path $ServerDir '.env'
+if (Test-Path $envPrevioPath) {
+  foreach ($l in [IO.File]::ReadAllLines($envPrevioPath)) { if ($l -match '^\s*([A-Z0-9_]+)=(.*)$') { $envPrevio[$Matches[1]] = $Matches[2].Trim() } }
+}
+if (-not $PSBoundParameters.ContainsKey('OracleCliente')) {
+  if ($envPrevio['ORACLE_CLIENTE']) { $OracleCliente = $envPrevio['ORACLE_CLIENTE'] }
+  elseif (-not (Test-Path (Join-Path $OracleCliente 'oci.dll'))) {
+    # Otro Instant Client 19 ya instalado en C:\oracle (por ejemplo instantclient_19_27): se usa el más nuevo.
+    $hallado = Get-ChildItem 'C:\oracle' -Directory -Filter 'instantclient_19_*' -ErrorAction SilentlyContinue |
+      Where-Object { Test-Path (Join-Path $_.FullName 'oci.dll') } |
+      Sort-Object { [int]($_.Name -replace '^instantclient_19_', '' -replace '\D.*$', '') } -Descending | Select-Object -First 1
+    if ($hallado) { $OracleCliente = $hallado.FullName }
+  }
+}
+if (-not $UrlPublica -and $envPrevio['APP_BASE_URL'] -match '^https://' -and $envPrevio['APP_BASE_URL'] -notmatch '//localhost') {
+  $UrlPublica = $envPrevio['APP_BASE_URL']
+}
+
 if ($CuentaServicio -and $SinPreguntas) { throw '-CuentaServicio necesita pedir la contraseña: no se puede usar con -SinPreguntas.' }
 if ($CuentaServicio -and $CuentaServicio -notmatch '^[^\\]+\\[^\\]+$') { throw "La cuenta de servicio tiene que tener la forma DOMINIO\usuario (vino '$CuentaServicio')." }
 if ($UrlPublica) {
@@ -98,6 +119,19 @@ if ($UrlPublica) {
     if (-not $HostIIS) { $HostIIS = $u.Host }
     if (-not $SitioIIS -and -not $SinServicio) { $SitioIIS = 'Control de Descargas' }
   }
+}
+# Sin sitio de IIS, Node se publica directo en la red (http://IP:puerto, con regla de firewall): si no, nadie podría entrar.
+$directo = $AbrirFirewall -or (-not $SitioIIS -and -not $SinServicio)
+function Get-IpLocal {
+  # IPv4 de la placa activa que tiene puerta de enlace (la de la red de la empresa).
+  $ip = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+    Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' } |
+    ForEach-Object { $_.GetIPProperties() } |
+    Where-Object { $_.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and $_.Address.ToString() -ne '0.0.0.0' } } |
+    ForEach-Object { $_.UnicastAddresses } |
+    Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } |
+    ForEach-Object { $_.Address.ToString() } | Select-Object -First 1
+  if ($ip) { return $ip } else { return $env:COMPUTERNAME }
 }
 
 $hayCopia = (Test-Path (Join-Path $Origen 'app\index.html')) -and (Test-Path (Join-Path $Origen 'server\server.js'))
@@ -206,14 +240,14 @@ function Set-Clave([string[]]$lineas, [string]$clave, [string]$valor) {
   return , @($salida)
 }
 $hostNode = '127.0.0.1'
-if ($AbrirFirewall) { $hostNode = '0.0.0.0' }
+if ($directo) { $hostNode = '0.0.0.0' }
 if (-not (Test-Path $envPath)) {
   $lineas = [IO.File]::ReadAllLines((Join-Path $ServerDir '.env.example'), $utf8)
   $bytes = New-Object byte[] 48
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   $jwt = -join ($bytes | ForEach-Object { '{0:x2}' -f $_ })
   $base = $UrlPublica
-  if (-not $base) { $base = "http://localhost:$Puerto" }
+  if (-not $base) { $base = if ($directo) { "http://$(Get-IpLocal):$Puerto" } else { "http://localhost:$Puerto" } }
   $lineas = Set-Clave $lineas 'PUERTO' "$Puerto"
   $lineas = Set-Clave $lineas 'HOST' $hostNode
   $lineas = Set-Clave $lineas 'NODE_ENV' 'production'
@@ -248,7 +282,12 @@ if (-not (Test-Path $envPath)) {
   foreach ($k in 'ORACLE_USUARIO', 'ORACLE_CLAVE', 'MYSQL_USUARIO', 'MYSQL_CLAVE') {
     if (-not ($lineas -match "^\s*$k=.+")) { Aviso "Falta $k en el .env: completalo y reiniciá la tarea '$NombreTarea'." }
   }
-  if ($AbrirFirewall) { $lineas = Set-Clave $lineas 'HOST' $hostNode }
+  if ($directo) {
+    $lineas = Set-Clave $lineas 'HOST' $hostNode
+    if (-not $UrlPublica -and ($lineas -match '^\s*APP_BASE_URL=http://(localhost|127\.0\.0\.1)')) {
+      $lineas = Set-Clave $lineas 'APP_BASE_URL' "http://$(Get-IpLocal):$Puerto"
+    }
+  }
   [IO.File]::WriteAllLines($envPath, $lineas, $utf8)
   Info 'Se conserva el .env existente.'
 }
@@ -291,6 +330,18 @@ foreach ($d in $destinos) {
 }
 
 # ── 6. Primer administrador ───────────────────────────────────────────────────
+if (-not $AdminEmail -and -not $SinPreguntas) {
+  # Sin ningún usuario no se puede entrar (Microsoft está apagado): se pide el primer administrador.
+  $dirDatos = if ($valores['DATA_DIR']) { $valores['DATA_DIR'] } else { 'data' }
+  Push-Location $ServerDir
+  try { $cantidad = [int](& $nodeExe 'scripts/contarUsuarios.js' $dirDatos | Select-Object -Last 1) } catch { $cantidad = 0 } finally { Pop-Location }
+  if ($cantidad -eq 0) {
+    Paso 'Primer administrador'
+    Info 'Todavía no hay usuarios: creá el administrador que va a entrar con usuario y contraseña.'
+    $AdminEmail = (Read-Host 'Correo del administrador (Enter para omitir)').Trim()
+    if ($AdminEmail) { $AdminNombre = (Read-Host 'Nombre y apellido').Trim() }
+  }
+}
 if ($AdminEmail) {
   Paso "Administrador $AdminEmail"
   if (-not $AdminNombre) { $AdminNombre = $AdminEmail }
@@ -461,14 +512,14 @@ $reglaHttps        <rule name="Control de Descargas a Node" stopProcessing="true
   }
 }
 
-# ── 10. Firewall (opcional) ───────────────────────────────────────────────────
-if ($AbrirFirewall) {
+# ── 10. Firewall (cuando Node se publica directo, sin IIS) ────────────────────
+if ($directo) {
   Paso "Firewall: puerto $Puerto"
   $nombreRegla = "Control de Descargas $Puerto"
   if (-not (Get-NetFirewallRule -DisplayName $nombreRegla -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -DisplayName $nombreRegla -Direction Inbound -Protocol TCP -LocalPort $Puerto -Action Allow | Out-Null
-  }
-  Info 'Regla creada.'
+    Info 'Regla creada.'
+  } else { Info 'La regla ya existía.' }
 }
 
 # ── Resumen ───────────────────────────────────────────────────────────────────
@@ -479,7 +530,12 @@ Info "Instalada en:   $Destino"
 Info "Log:            $ServerDir\logs\servidor.log"
 Info "Base de datos:  $ServerDir\data\control-descargas.db (usuarios y configuración: hacé copia de seguridad de esta carpeta)"
 Write-Host ''
-Aviso 'Para habilitar el ingreso con Microsoft:'
-Aviso "  1. En Entra (registro de la app → Autenticación → plataforma Web) registrá: $baseFinal/api/auth/entra/callback"
-Aviso '  2. Entrá como administrador → Sistema → Microsoft (SSO): cargá el Id. de aplicación y el secreto si faltan,'
-Aviso '     marcá "Ingreso con Microsoft habilitado" → Guardar.'
+if ($baseFinal -match '^https://') {
+  Aviso 'Para habilitar el ingreso con Microsoft:'
+  Aviso "  1. En Entra (registro de la app → Autenticación → plataforma Web) registrá: $baseFinal/api/auth/entra/callback"
+  Aviso '  2. Entrá como administrador → Sistema → Microsoft (SSO): cargá el Id. de aplicación y el secreto si faltan,'
+  Aviso '     marcá "Ingreso con Microsoft habilitado" → Guardar.'
+} else {
+  Aviso 'Se entra con usuario y contraseña. El ingreso con Microsoft necesita https: cuando haya un nombre DNS,'
+  Aviso 'volvé a correr el instalador con -UrlPublica https://… para publicarlo por IIS.'
+}
