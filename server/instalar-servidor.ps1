@@ -65,6 +65,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Si la instalación se corta después de detener el servidor, se lo vuelve a levantar (con lo que haya quedado):
+# un error no puede dejar la app caída.
+$tareaDetenida = $false
+trap {
+  if ($tareaDetenida) {
+    try {
+      Start-ScheduledTask -TaskName $NombreTarea -ErrorAction Stop
+      Write-Host "`n   La instalación se cortó: se volvió a levantar el servidor ('$NombreTarea')." -ForegroundColor Yellow
+    } catch { Write-Host "`n   La instalación se cortó y no se pudo volver a levantar el servidor: Start-ScheduledTask '$NombreTarea'" -ForegroundColor Red }
+  }
+  break
+}
 $Origen = Split-Path -Parent $PSScriptRoot
 $ServerDir = Join-Path $Destino 'server'
 function Paso([string]$t) { Write-Host "`n== $t" -ForegroundColor Green }
@@ -202,6 +214,7 @@ if (-not $SinServicio) {
     Paso 'Deteniendo la versión instalada'
     Stop-ScheduledTask -TaskName $NombreTarea -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
+    $tareaDetenida = $true
   }
 }
 
@@ -345,12 +358,27 @@ if (-not $AdminEmail -and -not $SinPreguntas) {
 if ($AdminEmail) {
   Paso "Administrador $AdminEmail"
   if (-not $AdminNombre) { $AdminNombre = $AdminEmail }
-  $sec = Read-Host -AsSecureString 'Contraseña (10 caracteres o más)'
-  $env:CD_PASSWORD = Texto-Plano $sec
-  Push-Location $ServerDir
-  try {
-    if ((Invoke-Nativo $nodeExe @('scripts/crearUsuario.js', $AdminEmail, $AdminNombre, 'admin')) -ne 0) { throw 'No se pudo crear el administrador.' }
-  } finally { Pop-Location; Remove-Item Env:CD_PASSWORD -ErrorAction SilentlyContinue }
+  # Se vuelve a pedir hasta que sea válida y coincida: un error acá no tiene que cortar la instalación.
+  $clave = $null
+  for ($intento = 1; $intento -le 3 -and -not $clave; $intento++) {
+    $c1 = Texto-Plano (Read-Host -AsSecureString 'Contraseña (10 caracteres o más)')
+    if ($c1.Length -lt 10) { Aviso "Tiene $($c1.Length) caracteres: tiene que tener 10 o más."; continue }
+    $c2 = Texto-Plano (Read-Host -AsSecureString 'Repetí la contraseña')
+    if ($c1 -ne $c2) { Aviso 'Las contraseñas no coinciden.'; continue }
+    $clave = $c1
+  }
+  $c1 = $null; $c2 = $null
+  if (-not $clave) {
+    Aviso "No se creó el administrador. Después: cd `"$ServerDir`"; npm run crear-usuario -- $AdminEmail `"$AdminNombre`" admin"
+  } else {
+    $env:CD_PASSWORD = $clave; $clave = $null
+    Push-Location $ServerDir
+    try {
+      if ((Invoke-Nativo $nodeExe @('scripts/crearUsuario.js', $AdminEmail, $AdminNombre, 'admin')) -ne 0) {
+        Aviso "No se pudo crear el administrador. Después: cd `"$ServerDir`"; npm run crear-usuario -- $AdminEmail `"$AdminNombre`" admin"
+      }
+    } finally { Pop-Location; Remove-Item Env:CD_PASSWORD -ErrorAction SilentlyContinue }
+  }
 }
 
 if ($SinServicio) {
@@ -383,6 +411,7 @@ if ($CuentaServicio) {
   Info "Corre como SYSTEM (en la red se presenta como la cuenta del equipo, $env:COMPUTERNAME`$)."
 }
 Start-ScheduledTask -TaskName $NombreTarea
+$tareaDetenida = $false
 
 $salud = $null
 for ($i = 0; $i -lt 20 -and -not $salud; $i++) {

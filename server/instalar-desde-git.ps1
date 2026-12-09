@@ -122,6 +122,16 @@ try {
   }
 } finally {
   foreach ($v in $variablesGit) { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+  # Si la instalación se cortó (error o Ctrl+C) con el servidor detenido, se lo vuelve a levantar.
+  if (-not $SinServicio) {
+    $tarea = Get-ScheduledTask -TaskName $NombreTarea -ErrorAction SilentlyContinue
+    if ($tarea -and $tarea.State -ne 'Running') {
+      try {
+        Start-ScheduledTask -TaskName $NombreTarea -ErrorAction Stop
+        Write-Host "   El servidor ('$NombreTarea') estaba detenido: se volvió a levantar." -ForegroundColor Yellow
+      } catch { Write-Host "   No se pudo levantar el servidor: Start-ScheduledTask '$NombreTarea'" -ForegroundColor Red }
+    }
+  }
   if (Test-Path $tmp) {
     # Los objetos de git quedan de solo lectura: se les quita el atributo antes de borrar.
     Get-ChildItem $tmp -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Attributes = 'Normal' }
