@@ -151,12 +151,16 @@ export function identidadDe(claims) {
 /** Departamento y cargo de la persona (Graph /me con el token delegado del login). */
 export async function perfilDeGraph(accessToken) {
   if (!accessToken) return {};
-  const r = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,department,jobTitle,mail', {
+  const r = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,department,jobTitle,mail,userType', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!r.ok) throw new Error(`Graph /me respondió ${r.status}`);
   const j = await r.json();
-  return { departamento: String(j.department || '').trim(), cargo: String(j.jobTitle || '').trim(), nombre: j.displayName || '' };
+  return {
+    departamento: String(j.department || '').trim(), cargo: String(j.jobTitle || '').trim(), nombre: j.displayName || '',
+    // 'Member' = persona de la organización; 'Guest' = invitado externo (proveedor, consultor) agregado al inquilino.
+    tipo: String(j.userType || ''),
+  };
 }
 
 // ── Directorio (alta de usuarios eligiendo de la empresa, §10) ──────────────

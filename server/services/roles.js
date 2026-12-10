@@ -5,9 +5,11 @@
  *              Administran usuarios y la configuración de Microsoft, y pueden forzar un recálculo.
  *  - usuario : consultan el control, las vistas, las fichas y exportan.
  *
- * Alta automática apagada por defecto (como dice el estándar): un administrador da de alta a cada
- * persona buscándola en el directorio. Se puede encender desde Sistema → Microsoft (SSO) o con
- * ALTA_AUTOMATICA=1 para que cualquiera de la organización entre como usuario.
+ * DIF con el estándar SSO THSA (§10: "sin alta automática"), por decisión de Tecnología para esta app:
+ * el alta automática está ENCENDIDA por defecto. Cualquier persona de Tomás Hnos. (cuenta "Member" del
+ * inquilino; los invitados externos no) que entra con Microsoft queda como usuario, y como admin si es de
+ * Sistemas. Se apaga desde Sistema → Microsoft (SSO) o con ALTA_AUTOMATICA=0, y ahí vuelve a regir el
+ * estándar: un administrador da de alta a cada persona buscándola en el directorio.
  */
 import { getConfig } from '../db.js';
 
@@ -19,7 +21,7 @@ export function departamentosAdmin() {
 }
 
 export function altaAutomatica() {
-  const v = getConfig('alta_automatica') || (process.env.ALTA_AUTOMATICA || '0').trim();
+  const v = getConfig('alta_automatica') || (process.env.ALTA_AUTOMATICA || '1').trim();
   return v === '1';
 }
 

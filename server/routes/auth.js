@@ -92,6 +92,12 @@ router.get('/entra/callback', async (req, res) => {
     }
     if (!u) {
       if (!altaAutomatica()) return volver(res, { error: 'no_habilitado', email: ident.email });
+      // El alta automática es solo para gente de Tomás Hnos.: un invitado externo del inquilino (o alguien de quien
+      // Graph no devolvió el tipo de cuenta) necesita que un administrador lo dé de alta a mano.
+      if (perfil.tipo !== 'Member') {
+        console.warn(`[ENTRA] Alta automática rechazada para ${ident.email}: tipo de cuenta "${perfil.tipo || 'desconocido'}".`);
+        return volver(res, { error: 'no_habilitado', email: ident.email });
+      }
       const rol = rolSugerido(perfil.departamento, ident.email);
       const r = db.prepare(`INSERT INTO usuarios (email, nombre, rol, departamento, entra_oid, alta_origen)
                             VALUES (?, ?, ?, ?, ?, 'automatica')`)
