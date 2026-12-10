@@ -300,6 +300,10 @@ if (-not (Test-Path $envPath)) {
     if (-not $UrlPublica -and ($lineas -match '^\s*APP_BASE_URL=http://(localhost|127\.0\.0\.1)')) {
       $lineas = Set-Clave $lineas 'APP_BASE_URL' "http://$(Get-IpLocal):$Puerto"
     }
+  } elseif ($SitioIIS -and -not ($lineas -match '^\s*HOST=127\.0\.0\.1\s*$')) {
+    # Pasa de publicarse por IP a publicarse por IIS: Node vuelve a escuchar solo en este equipo.
+    $lineas = Set-Clave $lineas 'HOST' '127.0.0.1'
+    Info 'Node escucha solo en este equipo: se entra por IIS.'
   }
   [IO.File]::WriteAllLines($envPath, $lineas, $utf8)
   Info 'Se conserva el .env existente.'
@@ -528,7 +532,11 @@ $reglaHttps        <rule name="Control de Descargas a Node" stopProcessing="true
       New-WebBinding -Name $SitioIIS -Protocol https -Port 443 -HostHeader $HostIIS -SslFlags 1 | Out-Null   # 1 = SNI
       $enlace = Get-WebBinding -Name $SitioIIS -Protocol https -Port 443 -HostHeader $HostIIS
     }
-    $enlace.AddSslCertificate($cert.Thumbprint, 'My')
+    # Al volver a correr el script el enlace ya tiene certificado: se reemplaza solo si cambió (renovación).
+    if ($enlace.certificateHash -ne $cert.Thumbprint) {
+      if ($enlace.certificateHash) { $enlace.RemoveSslCertificate() }
+      $enlace.AddSslCertificate($cert.Thumbprint, 'My')
+    }
     Info "Enlace https://$HostIIS con el certificado $($cert.Thumbprint)."
   }
   if ((Get-Website -Name $SitioIIS).State -ne 'Started') { Start-Website -Name $SitioIIS }
@@ -549,6 +557,13 @@ if ($directo) {
     New-NetFirewallRule -DisplayName $nombreRegla -Direction Inbound -Protocol TCP -LocalPort $Puerto -Action Allow | Out-Null
     Info 'Regla creada.'
   } else { Info 'La regla ya existía.' }
+} elseif ($SitioIIS) {
+  # Publicado por IIS: el puerto de Node no tiene que quedar abierto a la red.
+  $nombreRegla = "Control de Descargas $Puerto"
+  if (Get-NetFirewallRule -DisplayName $nombreRegla -ErrorAction SilentlyContinue) {
+    Remove-NetFirewallRule -DisplayName $nombreRegla
+    Info "Se quitó la regla de firewall '$nombreRegla': ahora se entra por IIS."
+  }
 }
 
 # ── Resumen ───────────────────────────────────────────────────────────────────
