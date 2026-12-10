@@ -7,7 +7,7 @@
  *
  * Diferencia con el estándar: el scope de login suma User.Read (delegado, sin consentimiento de
  * administrador) para leer el departamento de la persona en Graph. Con eso la app decide el rol:
- * Sistemas = administrador, el resto = usuario.
+ * Sistemas o Tecnología = administrador, el resto = usuario.
  */
 import crypto from 'crypto';
 import { getConfig } from '../db.js';

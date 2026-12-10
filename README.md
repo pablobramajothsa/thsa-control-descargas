@@ -71,7 +71,7 @@ copia del `.env` no sirve en otra máquina. Para cambiar uno, poner el valor nue
 | `PUERTO` / `HOST` | `3080` / `127.0.0.1` | Dónde escucha. Detrás de IIS queda en `127.0.0.1`; para entrar directo, `HOST=0.0.0.0`. |
 | `JWT_SECRET` | efímero en desarrollo | Clave de las sesiones. **Obligatoria** con `NODE_ENV=production` (el instalador la genera). |
 | `ENTRA_*`, `APP_BASE_URL` | apagado | Ingreso con Microsoft. Se puede cargar desde la app (*Sistema → Microsoft (SSO)*), que tiene prioridad. |
-| `ADMIN_DEPARTAMENTOS` / `ADMIN_EMAILS` | `Sistemas` | Quién es administrador. |
+| `ADMIN_DEPARTAMENTOS` / `ADMIN_EMAILS` | `Sistemas, Tecnología` | Quién es administrador (departamento de Entra, sin importar acentos ni mayúsculas). |
 | `ALTA_AUTOMATICA` | `1` | `1` = toda persona de Tomás Hnos. que entra con Microsoft queda como usuario (no los invitados externos). `0` = alta a cargo de un administrador. |
 | `LOG_FILE` / `DATA_DIR` | — / `server/data` | Log a archivo (para la tarea programada) y carpeta de la base SQLite. |
 | `ORACLE_DSN` / `ORACLE_ESQUEMA` | `192.168.16.4:1521/BASE` / `SYSADMIN` | Oracle de Algoritmo |
@@ -93,11 +93,11 @@ Sigue el **estándar SSO THSA**, con el mismo código que el servidor de ALG COR
   Si ya hay sesión de Microsoft en el navegador, entra sin pedir nada (una vez por pestaña).
 - **Usuario y contraseña**: convive con Microsoft; sirve para el primer administrador y para quien no está en el directorio.
 - Sesión propia de la app (JWT de 24 h). En cada pedido se relee el usuario: desactivarlo o cambiarle el rol rige enseguida.
-- **Roles**: *administrador* (departamento Sistemas o `ADMIN_EMAILS`) y *usuario*. Los dos ven todo el control; el
+- **Roles**: *administrador* (departamentos Sistemas y Tecnología, o `ADMIN_EMAILS`) y *usuario*. Los dos ven todo el control; el
   administrador además gestiona usuarios y la configuración de Microsoft, y puede recalcular sin la espera de 2 minutos.
 - **Alta de usuarios (excepción al estándar)**: el estándar SSO THSA pide que no haya alta automática. En esta app, por
   decisión de Tecnología, está encendida: toda persona de Tomás Hnos. (cuenta *Member* del inquilino) que entra con
-  Microsoft queda como *usuario*, y como *administrador* si su departamento en Entra es Sistemas. Los invitados externos
+  Microsoft queda como *usuario*, y como *administrador* si su departamento en Entra es Sistemas o Tecnología. Los invitados externos
   del inquilino no entran solos: un administrador los da de alta en *Sistema → Usuarios*. Se apaga desde
   *Sistema → Microsoft (SSO)* y ahí rige el estándar.
 - Base `server/data/control-descargas.db`: usuarios, configuración y auditoría (quién entró, quién cambió qué).
