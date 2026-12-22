@@ -118,7 +118,8 @@ export async function leerFuentes(cfg, desdeIso, desdeEgresosIso, fuentes, aviso
     try {
       const r = await fn();
       if (!r) { fuentes[nombre] = { origen: null, filasUsadas: 0, ms: Date.now() - t0, sinTabla: true }; return []; }
-      fuentes[nombre] = { origen: r.origen, filasUsadas: r.filas.length, ms: Date.now() - t0, conFecha: !!campoFecha, ultimoDato: campoFecha ? maxDe(r.filas, campoFecha) : null };
+      fuentes[nombre] = { origen: r.origen, filasUsadas: r.filas.length, ms: Date.now() - t0, conFecha: !!campoFecha,
+        ultimoDato: r.ultimoDato !== undefined ? r.ultimoDato : campoFecha ? maxDe(r.filas, campoFecha) : null };
       if (r.faltan.length) avisos.push(`${nombre}: la tabla no tiene las columnas ${r.faltan.join(', ')}.`);
       return r.filas;
     } catch (e) {
@@ -147,8 +148,15 @@ export async function leerFuentes(cfg, desdeIso, desdeEgresosIso, fuentes, aviso
     leer('STOP (historial)', 'created', async () => {
       // El historial es opcional: si la base no lo tiene, la fuente queda vacía sin error.
       const t = await tablaMysql(cfg, T.stopHistorial);
-      return t ? selectMysql(cfg, t, CAMPOS.stop,
-        'status = 3 AND ctg IS NOT NULL AND ctg <> 0 AND cp IS NOT NULL AND cp <> 0 AND created >= ?', [desdeIso]) : null;
+      if (!t) return null;
+      // Los turnos descargados pasan de "stop" al historial alrededor de una semana después de creados. Para saber si la
+      // tabla se sigue cargando se mira su último movimiento en cualquier estado, no el último descargado.
+      const [r, [ultimo]] = await Promise.all([
+        selectMysql(cfg, t, CAMPOS.stop,
+          'status = 3 AND ctg IS NOT NULL AND ctg <> 0 AND cp IS NOT NULL AND cp <> 0 AND created >= ?', [desdeIso]),
+        consultarMysql(cfg, `SELECT MAX(created) AS ultimo FROM \`${t}\``),
+      ]);
+      return { ...r, ultimoDato: ultimo?.ultimo ?? null };
     }),
     leer('Williams', 'DescargaFecha', () => selectMysql(cfg, T.williams, CAMPOS.williams, 'DescargaFecha >= ?', [desdeIso])),
     leer('AFIP (WSCPE)', 'created', () => selectMysql(cfg, T.cpe, CAMPOS.cpe, 'fechaEmision >= ? AND created >= ?', [desdeIso, desdeIso])),

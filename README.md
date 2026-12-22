@@ -172,8 +172,8 @@ Marcadas con `DIF:` en `server/lib/control.js`.
 - **El QVD de AFIP estaba congelado.** `CPE.QVD` no se regeneraba desde el 3/7/2026, así que el tablero QlikView no
   mostraba AFIP para la ventana. Leyendo `logistica.cpe` directo, AFIP está al día: aparecen ~100 CTG que solo están en
   AFIP y ~120 CPs que ahora toman la fecha de envío de AFIP (antes vacía).
-- **STOP casi no aporta.** `stop_history` no tiene turnos en estado 3 (*Descargado*) en la ventana; solo cuentan los de
-  la tabla `stop`. Hay que confirmar si STOP dejó de marcar las descargas o si ahora usa otro estado.
+- **STOP tiene un hueco del 18/6/2026 al 26/11/2026** (revisado el 22/12/2026). `stop_history` no tiene ningún turno, en
+  ningún estado, entre esas fechas; desde el 26/11 se carga de nuevo. Las CPs de ese período salen sin descarga en STOP.
 - **739 de 3.698 filas de la planilla de exclusiones no se aplican**: CPs cargadas sin sucursal (por ejemplo `454352`)
   o bases mal escritas (`WLLIAMS`). Se listan en *Fuentes de datos*.
 - La columna **Acond.** de QlikView marca las CPs que *ingresaron a planta propia sin egreso de Algoritmo* y **no** son de
