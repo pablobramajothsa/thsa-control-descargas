@@ -97,17 +97,13 @@ export function normalizarIdManual(texto) {
   return null;
 }
 
-async function leerExclusiones(ruta, avisos) {
-  const res = { porBase: { ALG: new Set(), WILLIAMS: new Set(), AFIP: new Set(), STOP: new Set() }, comentarios: new Map(), total: 0, aplicables: 0, descartadas: [] };
-  if (!ruta) return res;
-  let filas;
-  try {
-    filas = await leerHojaXlsx(ruta, 'Filtro');
-  } catch (e) {
-    avisos.push(`No se pudo leer la planilla de exclusiones (${e.message}). Se calcula sin exclusiones.`);
-    return res;
-  }
-  for (const f of filas.slice(1)) {
+export const HOJA_EXCLUSIONES = 'Filtro';
+
+/** Interpreta las filas de la planilla (la primera es el título): CP o CTG, base y observación. */
+export function interpretarExclusiones(filas) {
+  const res = { porBase: { ALG: new Set(), WILLIAMS: new Set(), AFIP: new Set(), STOP: new Set() }, comentarios: new Map(), claves: new Set(), total: 0, aplicables: 0, descartadas: [] };
+  for (const [i, f] of filas.entries()) {
+    if (i === 0) continue;
     const [cpTxt, baseTxt, obs] = f;
     if (!String(cpTxt ?? '').trim()) continue;
     res.total++;
@@ -117,15 +113,30 @@ async function leerExclusiones(ruta, avisos) {
     if (base === 'ALGORITMO') base = 'ALG';
     const id = normalizarIdManual(cpTxt);
     if (!BASES_VALIDAS.has(base) || !id) {
-      res.descartadas.push({ cp: String(cpTxt), base: String(baseTxt ?? ''), motivo: !BASES_VALIDAS.has(base) ? 'Base desconocida' : 'CP sin formato reconocible' });
+      res.descartadas.push({ fila: f.fila ?? i + 1, cp: String(cpTxt), base: String(baseTxt ?? ''), motivo: !BASES_VALIDAS.has(base) ? 'Base desconocida' : 'CP sin formato reconocible' });
       continue;
     }
     res.aplicables++;
+    res.claves.add(`${id}|${base}`);
     if (base === 'AFIP_COMMENT' || base === 'TODAS') res.comentarios.set(id, String(obs ?? '').trim());
     if (base === 'TODAS') for (const b of Object.keys(res.porBase)) res.porBase[b].add(id);
     else if (res.porBase[base]) res.porBase[base].add(id);
   }
   return res;
+}
+
+/** Usa la planilla cargada en la app; si no hay ninguna, la de la carpeta de red. */
+async function leerExclusiones(cfg, avisos) {
+  const p = cfg.planillaExclusiones;
+  try {
+    if (p) return { ...interpretarExclusiones(await leerHojaXlsx(p.contenido, HOJA_EXCLUSIONES)), planilla: { archivo: p.archivo, fecha: p.fecha, usuario: p.usuario } };
+    if (cfg.rutaExclusiones) return interpretarExclusiones(await leerHojaXlsx(cfg.rutaExclusiones, HOJA_EXCLUSIONES));
+  } catch (e) {
+    avisos.push(p
+      ? `No se pudo leer la planilla de exclusiones cargada en la app (${e.message}). Se calcula sin exclusiones.`
+      : `No hay una planilla de exclusiones cargada en la app y no se pudo leer la de la red (${e.message}). Se calcula sin exclusiones: un administrador puede cargarla en Sistema → Exclusiones.`);
+  }
+  return interpretarExclusiones([]);
 }
 
 // ---------------------------------------------------------------- cálculo principal
@@ -141,7 +152,7 @@ export async function calcularControl(cfg) {
   const fechaCorte = desde + cfg.diasGracia;      // vDateF: CPs enviadas antes se dan por cerradas
   const fuentes = {}, avisos = [];
 
-  const exclusiones = await leerExclusiones(cfg.rutaExclusiones, avisos);
+  const exclusiones = await leerExclusiones(cfg, avisos);
 
   // Las lecturas son independientes: se hacen en paralelo.
   const [entidades, plantas, procDest, cartasRaw, egresosRaw, ingresosRaw, stopAct, stopHist, williamsRaw, cpeRaw, especies] =
@@ -357,7 +368,7 @@ export async function calcularControl(cfg) {
     parametros: { desde: serialAIso(desde), fechaCorte: serialAIso(fechaCorte), diasAtras: cfg.diasAtras, diasGracia: cfg.diasGracia },
     fuentes,
     avisos,
-    exclusiones: { total: exclusiones.total, aplicables: exclusiones.aplicables, descartadas: exclusiones.descartadas.length, ejemplosDescartadas: exclusiones.descartadas.slice(0, 20) },
+    exclusiones: { planilla: exclusiones.planilla ?? null, total: exclusiones.total, aplicables: exclusiones.aplicables, descartadas: exclusiones.descartadas.length, ejemplosDescartadas: exclusiones.descartadas.slice(0, 20) },
     registros,
     detalle,
   };

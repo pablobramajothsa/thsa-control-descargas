@@ -24,7 +24,8 @@ Lee directo de las bases (solo lectura), sin pasar por los QVD de QlikView: el c
 | `server/lib/fuentes.js` | Consultas de cada fuente (mismos campos y filtros que el script de QlikView). |
 | `server/lib/secretos.js`, `server/scripts/cifrarEnv.js` | Cifrado de usuarios, claves y secretos del `.env` con DPAPI de Windows. |
 | `server/lib/control.js` | Lógica del control: traducción del `LoadScript.txt` de QlikView. |
-| `server/lib/xlsx.js` | Lector mínimo de xlsx para la planilla de exclusiones `Filtro de CP.xlsx`. |
+| `server/lib/xlsx.js` | Lector mínimo de xlsx para la planilla de exclusiones. |
+| `server/services/exclusiones.js`, `server/routes/exclusiones.js`, `server/scripts/importarExclusiones.js` | Carga, historial y descarga de la planilla de exclusiones. |
 | `server/routes/`, `server/services/`, `server/middleware/`, `server/db.js` | Ingreso con Microsoft o contraseña, usuarios y roles: estándar SSO THSA, el mismo código que ALG CORE. |
 | `server/instalar-servidor.ps1` | Instalador para Windows Server: Node, tarea programada, sitio de IIS con https. |
 | `server/instalar-desde-git.ps1` | Instalador para correr en el servidor: descarga la última versión de GitHub e instala. |
@@ -33,8 +34,8 @@ Lee directo de las bases (solo lectura), sin pasar por los QVD de QlikView: el c
 
 ## Cómo correrlo
 
-Requiere Node 20 o superior, Windows, acceso de red a Oracle (`192.168.16.4:1521`) y MySQL (`192.168.16.14:3306`), y
-lectura de la planilla de exclusiones en `\\SRV-QV`. Oracle de Algoritmo es 11g: el driver necesita el **Oracle Instant
+Requiere Node 20 o superior, Windows, acceso de red a Oracle (`192.168.16.4:1521`) y MySQL (`192.168.16.14:3306`).
+Oracle de Algoritmo es 11g: el driver necesita el **Oracle Instant
 Client de 64 bits** (el 19 es el último que conecta con 11.2; también sirve un cliente completo 12.1 de 64 bits) en
 `ORACLE_CLIENTE`.
 
@@ -80,7 +81,7 @@ copia del `.env` no sirve en otra máquina. Para cambiar uno, poner el valor nue
 | `MYSQL_HOST` / `MYSQL_PUERTO` / `MYSQL_BASE` | `192.168.16.14` / `3306` / `logistica` | MySQL de logística |
 | `MYSQL_USUARIO` / `MYSQL_CLAVE` | — | Usuario de solo lectura (cifrado) |
 | `MYSQL_TABLA_*` | `williamsDischarge_v9`, `stop`, … | Nombres de tabla, por si cambian |
-| `RUTA_EXCLUSIONES` | `…/INTERFACES/CONTROL DE DESCARGAS/Filtro de CP.xlsx` | Planilla de CPs excluidas |
+| `RUTA_EXCLUSIONES` | `…/INTERFACES/CONTROL DE DESCARGAS/Filtro de CP.xlsx` | Planilla de la carga inicial; se usa mientras no haya ninguna cargada en la app |
 | `DIAS_ATRAS` | `100` | Ventana de CPs (`vDaysBack`) |
 | `DIAS_GRACIA` | `10` | CPs enviadas antes de *inicio + 10 días* se dan por cerradas (`vDateF`) |
 | `MINUTOS_RECALCULO` | `15` | Frecuencia de recálculo |
@@ -135,10 +136,10 @@ volver a correrlo sin parámetros.
   **cifra con DPAPI del servidor**. El `.env` queda legible solo por administradores, SYSTEM y la cuenta del servicio.
 - Prueba la conexión de red con Oracle y MySQL.
 - Registra la tarea programada **Control de Descargas** (arranca con Windows y se reinicia si se cae).
-- **Acceso a la planilla de exclusiones**: la tarea corre como `-CuentaServicio` (la contraseña se pide sin mostrarla y la
-  guarda Windows) o, sin ese parámetro, como SYSTEM, que en la red es la cuenta del equipo (`SERVIDOR$`). Esa cuenta
-  necesita lectura sobre `\\SRV-QV\D-QV\QLIKVIEW\APPS\INTERFACES\`. El instalador espera el primer cálculo y avisa si no
-  pudo leer alguna tabla o la planilla.
+- La tarea corre como `-CuentaServicio` (la contraseña se pide sin mostrarla y la guarda Windows) o, sin ese parámetro,
+  como SYSTEM. El instalador espera el primer cálculo y avisa si no pudo leer alguna tabla.
+- **Carga inicial de exclusiones**: si la app no tiene ninguna planilla, el instalador copia `Filtro de CP.xlsx` de
+  `\\SRV-QV` con la cuenta de quien instala. Si no tiene acceso, se carga desde *Sistema › Exclusiones*.
 - Con `-UrlPublica https://…` arma el sitio de IIS **Control de Descargas** como proxy inverso (requiere URL Rewrite y
   ARR), enlaza el certificado del servidor (por ejemplo `*.tomashnos.com.ar`) y redirige http a https.
 - Para actualizar, volver a correrlo: conserva `.env`, la base y los logs. Log en `C:\Apps\control-descargas\server\logs\servidor.log`.
@@ -153,6 +154,7 @@ volver a correrlo sin parámetros.
 | Controles › … | Marcadores BM01–BM07: pendientes de descarga, pendientes en Algoritmo, pendientes de Williams, kilos, AFIP, CUIT, especie/cosecha |
 | Ficha de CP/CTG | Hojas *Algoritmo*, *Stop*, *AFIP*, *Williams*, *Ingresos/Balanza virtual*: todas las filas de cada fuente para esa CP |
 | Fuentes de datos | Hoja *Info* + estado de cada tabla (dato más nuevo, filas, tiempo) y de la planilla de exclusiones |
+| Sistema › Exclusiones | Planilla `Filtro de CP.xlsx`: cargarla, descargarla, volver a una anterior y ver las filas que no se aplican. Solo administradores |
 | Sistema › Usuarios, Microsoft (SSO) | Solo administradores (no existía en QlikView) |
 
 ## Diferencias con QlikView (a propósito)
@@ -167,6 +169,13 @@ Marcadas con `DIF:` en `server/lib/control.js`.
    evalúa por fuente ("todas las filas de la fuente lo cumplen"), que da lo mismo en el caso normal de una fila por fuente
    y evita kilos multiplicados cuando hay varias.
 
+## Planilla de exclusiones
+
+Se carga en *Sistema › Exclusiones* y queda en la base de la app, con el archivo original de cada carga. Desde la primera
+carga **la app ya no lee la de `\\SRV-QV`**: un cambio hecho ahí (la que usa QlikView) hay que cargarlo también en la app.
+Cada carga reemplaza completa a la anterior y recalcula el control. Desde la consola:
+`npm run importar-exclusiones -- [--si-vacia] [ruta]`. La planilla no va al repositorio.
+
 ## Hallazgos en los datos (4/12/2026)
 
 - **El QVD de AFIP estaba congelado.** `CPE.QVD` no se regeneraba desde el 3/7/2026, así que el tablero QlikView no
@@ -175,7 +184,7 @@ Marcadas con `DIF:` en `server/lib/control.js`.
 - **STOP tiene un hueco del 18/6/2026 al 26/11/2026** (revisado el 22/12/2026). `stop_history` no tiene ningún turno, en
   ningún estado, entre esas fechas; desde el 26/11 se carga de nuevo. Las CPs de ese período salen sin descarga en STOP.
 - **739 de 3.698 filas de la planilla de exclusiones no se aplican**: CPs cargadas sin sucursal (por ejemplo `454352`)
-  o bases mal escritas (`WLLIAMS`). Se listan en *Fuentes de datos*.
+  o bases mal escritas (`WLLIAMS`). Se listan en *Sistema › Exclusiones*.
 - La columna **Acond.** de QlikView marca las CPs que *ingresaron a planta propia sin egreso de Algoritmo* y **no** son de
   acondicionadora (las de acondicionadora quedan en "No"). Se mantuvo igual; conviene revisar el nombre con los usuarios.
 
@@ -185,4 +194,4 @@ Marcadas con `DIF:` en `server/lib/control.js`.
   lectura para Oracle y MySQL y la cuenta de servicio con lectura sobre `\\SRV-QV`; instalar el Instant Client 19 x64 e
   instalar en el servidor.
 - Pantallas por fuente que hoy solo están en la ficha: aplicaciones y contratos (hoja *Algoritmo*), acondicionadoras.
-- Mantener las exclusiones desde la app en lugar de la planilla.
+- Editar las exclusiones una por una en la app (hoy se carga la planilla completa).

@@ -10,6 +10,7 @@
  *   GET  /api/ficha/:id          filas de cada fuente para una CP/CTG
  *   POST /api/recalcular         fuerza un recálculo
  *   /api/usuarios, /api/admin/*  solo administradores             (routes/admin.js)
+ *   /api/exclusiones             planilla de exclusiones, solo administradores (routes/exclusiones.js)
  */
 import { config } from './lib/config.js'; // primero: carga server/.env antes que el resto lea process.env
 import './log.js';
@@ -19,13 +20,15 @@ import { getDb } from './db.js';
 import { requireAuth } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
+import rutasExclusiones from './routes/exclusiones.js';
+import { planillaActiva } from './services/exclusiones.js';
 import { cfg as entraCfg } from './services/entraId.js';
 import { calcularControl, fichaDe } from './lib/control.js';
 import { infoBases } from './lib/bases.js';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const MIN_ENTRE_RECALCULOS_MS = 2 * 60 * 1000;
 
 let resultado = null;      // último cálculo completo
@@ -39,7 +42,7 @@ async function recalcular() {
   calculando = (async () => {
     console.log('Recalculando control…');
     try {
-      const r = await calcularControl(config);
+      const r = await calcularControl({ ...config, planillaExclusiones: planillaActiva() });
       // Si una base no respondió, se conserva el cálculo anterior completo en lugar de mostrar el control a medias.
       const fallidas = Object.entries(r.fuentes).filter(([, f]) => f.error).map(([n]) => n);
       if (fallidas.length && resultado && !Object.values(resultado.fuentes).some((f) => f.error)) {
@@ -60,6 +63,11 @@ async function recalcular() {
     }
   })();
   return calculando;
+}
+
+/** Recalcula con lo que acaba de cambiar: si hay un cálculo en curso (que arrancó antes del cambio), lo hace al terminar. */
+function recalcularConCambios() {
+  if (calculando) calculando.then(recalcular); else recalcular();
 }
 
 function resumenEstado() {
@@ -117,6 +125,7 @@ app.get('/api/salud', (req, res) => res.json({
 }));
 app.use('/api/auth', authRoutes);
 app.use('/api', adminRoutes);
+app.use('/api', rutasExclusiones(recalcularConCambios));
 
 app.get('/api/estado', requireAuth, (req, res) => res.set('Cache-Control', 'no-store').json(resumenEstado()));
 
@@ -158,6 +167,7 @@ app.get('/login', (req, res) => res.set('Cache-Control', 'no-cache').sendFile(in
 
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'El cuerpo del pedido no es JSON válido.' });
+  if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'El archivo es demasiado grande (máximo 5 MB).' });
   console.error('Error atendiendo', req.method, req.originalUrl, err);
   res.status(500).json({ error: 'Error interno' });
 });

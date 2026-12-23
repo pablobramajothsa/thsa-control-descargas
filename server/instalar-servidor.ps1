@@ -13,10 +13,11 @@
      Usuarios, claves y secretos quedan cifrados con DPAPI de este equipo (solo se descifran acá).
      Solo administradores, SYSTEM y la cuenta del servicio lo leen.
      Oracle de Algoritmo es 11g: hace falta el Oracle Instant Client 19 de 64 bits (-OracleCliente).
-  5. Opcional: crea el primer administrador con contraseña (-AdminEmail).
+  5. Opcional: crea el primer administrador con contraseña (-AdminEmail). Si la app no tiene una planilla de
+     exclusiones, carga la de \\SRV-QV con la cuenta de quien instala; después se cargan desde la app.
   6. Registra una tarea programada que levanta el servidor al iniciar Windows y lo reinicia si se cae.
      Corre como SYSTEM o, con -CuentaServicio, con una cuenta de dominio (la contraseña se pide sin mostrarla y la
-     guarda Windows, no este script). La cuenta tiene que poder leer la planilla de exclusiones en \\SRV-QV.
+     guarda Windows, no este script).
   7. Espera el primer cálculo y avisa si el servidor no pudo leer las bases o la planilla de exclusiones.
   8. Con -UrlPublica https: sitio de IIS para ese nombre que reenvía a Node, enlace https con el certificado
      del servidor que corresponda (por ejemplo *.tomashnos.com.ar) y redirección de http a https.
@@ -42,8 +43,7 @@ param(
   # Primer administrador (entra con contraseña mientras el ingreso con Microsoft esté apagado).
   [string]$AdminEmail = '',
   [string]$AdminNombre = '',
-  # Cuenta de dominio con la que corre el servidor (DOMINIO\usuario). Vacío = SYSTEM, que entra a \\SRV-QV (planilla de
-  # exclusiones) con la cuenta del equipo (SERVIDOR$): sirve solo si el recurso compartido le da lectura a esa cuenta.
+  # Cuenta de dominio con la que corre el servidor (DOMINIO\usuario). Vacío = SYSTEM.
   [string]$CuentaServicio = '',
   # Carpeta del Oracle Instant Client 19 de 64 bits (donde está oci.dll). Oracle de Algoritmo es 11g y el driver
   # de Node solo conecta con 11g a través de ese cliente.
@@ -385,6 +385,17 @@ if ($AdminEmail) {
   }
 }
 
+# ── 6b. Carga inicial de la planilla de exclusiones ──────────────────────────
+# Se lee de la carpeta de red con la cuenta de quien instala, que puede tener acceso aunque la del servicio no lo tenga.
+# Si ya hay una cargada en la app, se conserva.
+Paso 'Planilla de exclusiones'
+Push-Location $ServerDir
+try {
+  if ((Invoke-Nativo $nodeExe @('scripts/importarExclusiones.js', '--si-vacia')) -ne 0) {
+    Aviso "No se hizo la carga inicial. Cargala desde la app: Sistema > Exclusiones (con un usuario administrador)."
+  }
+} finally { Pop-Location }
+
 if ($SinServicio) {
   Paso 'Listo (sin servicio)'
   Info "Para probarlo: cd `"$ServerDir`"; node server.js"
@@ -438,8 +449,7 @@ if (-not $salud.listo) {
     Aviso "El servidor no pudo leer $($salud.fuentesConError) tabla(s) de Oracle o MySQL: revisá usuarios y claves en el .env y el detalle en $ServerDir\logs\servidor.log."
   } else { Info 'Lee todas las tablas de Oracle y MySQL.' }
   if (-not $salud.exclusionesLeidas) {
-    $quien = if ($CuentaServicio) { $CuentaServicio } else { "la cuenta del equipo ($env:COMPUTERNAME`$)" }
-    Aviso "No pudo leer la planilla de exclusiones (Filtro de CP.xlsx en \\SRV-QV): $quien necesita lectura, o usá -CuentaServicio DOMINIO\usuario."
+    Aviso 'El control se calcula sin exclusiones: cargá la planilla desde la app, en Sistema > Exclusiones.'
   }
 }
 

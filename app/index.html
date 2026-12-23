@@ -27,6 +27,7 @@
   <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-salir" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
   <symbol id="i-usuarios" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-excluir" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
   <symbol id="i-escudo" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
 </svg>
 
@@ -55,6 +56,7 @@
         </li>
         <li><div class="th-nav__section-sep" role="separator"></div><div class="th-nav__section">Sistema</div></li>
         <li><a class="th-nav__link" href="#/fuentes" data-ruta="fuentes"><svg class="th-icon"><use href="#i-base"/></svg><span class="th-nav__label">Fuentes de datos</span><span class="th-nav__count" id="menu-avisos" hidden></span></a></li>
+        <li class="nav-admin oculto"><a class="th-nav__link" href="#/exclusiones" data-ruta="exclusiones"><svg class="th-icon"><use href="#i-excluir"/></svg><span class="th-nav__label">Exclusiones</span></a></li>
         <li class="nav-admin oculto"><a class="th-nav__link" href="#/usuarios" data-ruta="usuarios"><svg class="th-icon"><use href="#i-usuarios"/></svg><span class="th-nav__label">Usuarios</span></a></li>
         <li class="nav-admin oculto"><a class="th-nav__link" href="#/sso" data-ruta="sso"><svg class="th-icon"><use href="#i-escudo"/></svg><span class="th-nav__label">Microsoft (SSO)</span></a></li>
       </ul>
@@ -66,7 +68,7 @@
         <span class="th-user__info"><span class="th-user__name" id="u-name">Sin sesión</span><span class="th-user__role" id="u-role"></span></span>
         <button class="th-iconbtn th-iconbtn--sidebar th-user__action oculto" id="salir" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" data-th-tip><svg class="th-icon"><use href="#i-salir"/></svg></button>
       </div>
-      <div class="th-version" id="version">v0.3.0</div>
+      <div class="th-version" id="version">v0.4.0</div>
     </div>
   </aside>
 

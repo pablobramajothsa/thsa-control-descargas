@@ -4,13 +4,15 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 
+const MAX_DESCOMPRIMIDO = 100 * 1024 * 1024; // un archivo cargado por un usuario no puede agotar la memoria
+
 function entradasZip(buf) {
   // Fin del directorio central (EOCD)
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('No es un archivo zip/xlsx válido');
+  if (eocd < 0) throw new Error('no es un archivo xlsx válido');
   const total = buf.readUInt16LE(eocd + 10);
   let p = buf.readUInt32LE(eocd + 16);
   const entradas = new Map();
@@ -30,7 +32,7 @@ function entradasZip(buf) {
     if (!e) return null;
     const ini = e.local + 30 + buf.readUInt16LE(e.local + 26) + buf.readUInt16LE(e.local + 28);
     const datos = buf.subarray(ini, ini + e.comprimido);
-    return (e.metodo === 0 ? datos : inflateRawSync(datos)).toString('utf8');
+    return (e.metodo === 0 ? datos : inflateRawSync(datos, { maxOutputLength: MAX_DESCOMPRIMIDO })).toString('utf8');
   };
 }
 
@@ -42,9 +44,9 @@ function colIndex(ref) {
   return n - 1;
 }
 
-/** Lee la hoja `hoja` (nombre) del xlsx y devuelve una lista de filas (arrays de strings). */
-export async function leerHojaXlsx(ruta, hoja) {
-  const leer = entradasZip(await readFile(ruta));
+/** Lee la hoja `hoja` (o la primera, si no está) de un xlsx, por ruta o contenido, y devuelve sus filas (arrays de strings). */
+export async function leerHojaXlsx(origen, hoja) {
+  const leer = entradasZip(Buffer.isBuffer(origen) ? origen : await readFile(origen));
   const compartidos = [];
   const ss = leer('xl/sharedStrings.xml');
   if (ss) {
@@ -54,6 +56,7 @@ export async function leerHojaXlsx(ruta, hoja) {
   }
   const wb = leer('xl/workbook.xml');
   const rels = leer('xl/_rels/workbook.xml.rels');
+  if (!wb || !rels) throw new Error('no es un libro de Excel');
   const hojas = [...wb.matchAll(/<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g)];
   const h = hojas.find((x) => ent(x[1]) === hoja) ?? hojas[0];
   const destino = rels.match(new RegExp(`Id="${h[2]}"[^>]*Target="([^"]+)"`))?.[1]
@@ -70,7 +73,9 @@ export async function leerHojaXlsx(ruta, hoja) {
       else if (/t="inlineStr"/.test(attrs)) v = [...cuerpo.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('');
       fila[colIndex(c[1])] = v == null ? '' : ent(String(v));
     }
-    filas.push(Array.from(fila, (x) => x ?? ''));
+    const valores = Array.from(fila, (x) => x ?? '');
+    valores.fila = Number(r[0].match(/^<row[^>]*? r="(\d+)"/)?.[1]) || undefined; // número de fila en Excel
+    filas.push(valores);
   }
   return filas;
 }

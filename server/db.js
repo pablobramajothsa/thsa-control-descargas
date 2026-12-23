@@ -4,6 +4,7 @@
  * usuarios  : modelo del estándar SSO THSA (§9): entra_oid y password_hash opcionales.
  * config    : parámetros administrables (SSO, reglas de rol, plan). Precede a las variables de entorno.
  * auditoria : quién cambió qué.
+ * planillas_exclusiones : cada planilla cargada, con el archivo original; el control usa la activa.
  */
 import Database from 'better-sqlite3';
 import fs from 'fs';
@@ -40,6 +41,17 @@ export function getDb() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL DEFAULT (datetime('now')),
       usuario TEXT, accion TEXT NOT NULL, detalle TEXT
     );
+    CREATE TABLE IF NOT EXISTS planillas_exclusiones (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fecha TEXT NOT NULL DEFAULT (datetime('now')),
+      usuario TEXT,
+      origen TEXT NOT NULL,                       -- pantalla | consola
+      archivo TEXT NOT NULL,
+      contenido BLOB NOT NULL,                    -- el .xlsx original
+      total INTEGER NOT NULL, aplicables INTEGER NOT NULL, sin_aplicar INTEGER NOT NULL,
+      activa INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_planilla_activa ON planillas_exclusiones(activa) WHERE activa = 1;
   `);
   return db;
 }

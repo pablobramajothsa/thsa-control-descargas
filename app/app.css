@@ -117,3 +117,8 @@
 .cd-form { display: grid; gap: 12px; }
 .cd-form .th-check { align-items: flex-start; }
 .cd-code { display: block; padding: 8px 10px; border-radius: var(--radio); background: var(--superficie-tenue); font-size: 12px; word-break: break-all; }
+
+/* Exclusiones */
+.cd-scroll { max-height: 420px; overflow: auto; }
+.cd-scroll thead th { position: sticky; top: 0; }
+.cd-form input[type=file] { height: auto; padding: 8px 10px; }

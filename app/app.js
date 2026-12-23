@@ -67,12 +67,16 @@
   // Rutas relativas ("api/…"): funciona igual en la raíz del sitio, en /login y si IIS publica la app en un subdirectorio.
   function api(ruta, opciones) {
     opciones = opciones || {};
-    var cab = { 'Content-Type': 'application/json' };
+    // opciones.archivo: se manda el archivo tal cual, con su nombre en X-Archivo. opciones.descarga: devuelve un Blob.
+    var arch = opciones.archivo;
+    var cab = { 'Content-Type': arch ? 'application/octet-stream' : 'application/json' };
+    if (arch) cab['X-Archivo'] = encodeURIComponent(arch.name);
     if (S.token) cab.Authorization = 'Bearer ' + S.token;
     return fetch(ruta.replace(/^\//, ''), {
       method: opciones.method || 'GET', cache: 'no-store', headers: cab,
-      body: opciones.body === undefined ? undefined : JSON.stringify(opciones.body),
+      body: arch || (opciones.body === undefined ? undefined : JSON.stringify(opciones.body)),
     }).then(function (r) {
+      if (r.ok && opciones.descarga) return r.blob();
       return r.json().catch(function () { return null; }).then(function (j) {
         if (r.status === 401 && S.yo) cerrarSesion('vencida');
         if (!r.ok) { var e = new Error((j && j.error) || ('El servidor respondió ' + r.status)); e.status = r.status; throw e; }
@@ -348,9 +352,12 @@
       }).join(';'));
     });
     var blob = new Blob(['﻿' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    bajar(blob, 'control-descargas-' + (S.vista || 'general') + '-' + new Date().toISOString().slice(0, 10) + '.csv');
+  }
+  function bajar(blob, nombre) {
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'control-descargas-' + (S.vista || 'general') + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.download = nombre;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
@@ -424,12 +431,14 @@
     h += '</tbody></table></div>';
     var x = e.exclusiones;
     if (x) {
-      h += '<h2 class="th-section-title">Planilla de exclusiones (Filtro de CP.xlsx)</h2><section class="th-card">' +
+      h += '<h2 class="th-section-title">Planilla de exclusiones</h2><section class="th-card">' +
+        dato('Planilla en uso', x.planilla ? x.planilla.archivo + ', cargada el ' + fechaHoraSql(x.planilla.fecha) + (x.planilla.usuario ? ' por ' + x.planilla.usuario : '') : x.total ? 'Filtro de CP.xlsx de la carpeta de red (todavía no se cargó ninguna en la app)' : 'Ninguna') +
         dato('Filas en la planilla', num(x.total)) + dato('Aplicadas', num(x.aplicables)) + dato('Sin aplicar', num(x.descartadas)) +
         (x.ejemplosDescartadas && x.ejemplosDescartadas.length ? '<p class="th-card__subtitle cd-mt">Ejemplos de filas sin aplicar: el CP no tiene el formato sucursal-número ni es un CTG, o la base no es ALG, WILLIAMS, AFIP, AFIP_COMMENT, STOP o TODAS.</p>' +
-          '<div class="th-table-wrap"><table class="th-table"><thead><tr><th>CP</th><th>Base</th><th>Motivo</th></tr></thead><tbody>' +
-          x.ejemplosDescartadas.map(function (d) { return '<tr><td>' + esc(d.cp) + '</td><td>' + esc(d.base) + '</td><td>' + esc(d.motivo) + '</td></tr>'; }).join('') +
-          '</tbody></table></div>' : '') + '</section>';
+          '<div class="th-table-wrap"><table class="th-table"><thead><tr><th class="num">Fila</th><th>CP</th><th>Base</th><th>Motivo</th></tr></thead><tbody>' +
+          x.ejemplosDescartadas.map(function (d) { return '<tr><td class="num">' + esc(d.fila) + '</td><td>' + esc(d.cp) + '</td><td>' + esc(d.base) + '</td><td>' + esc(d.motivo) + '</td></tr>'; }).join('') +
+          '</tbody></table></div>' : '') +
+        (esAdmin() ? '<p class="cd-mt"><a class="th-btn th-btn--secundario" href="#/exclusiones">Cargar o descargar la planilla</a></p>' : '') + '</section>';
     }
     $('#contenido').innerHTML = h;
   }
@@ -449,13 +458,16 @@
     if (app.dataset.drawer === 'open') { app.dataset.drawer = 'closed'; document.body.style.overflow = ''; }
   }
 
+  // Pantallas de administración: no dependen del cálculo ni se redibujan cuando termina.
+  var RUTAS_ADMIN = { exclusiones: pantallaExclusiones, usuarios: pantallaUsuarios, sso: pantallaSso };
+
   function render() {
     var partes = (location.hash.replace(/^#\/?/, '') || 'resumen').split('/');
     var ruta = partes[0];
     if (!S.yo) return;
-    if ((ruta === 'usuarios' || ruta === 'sso') && esAdmin()) {
+    if (RUTAS_ADMIN[ruta] && esAdmin()) {
       marcarMenu(ruta);
-      if (ruta === 'usuarios') pantallaUsuarios(); else pantallaSso();
+      RUTAS_ADMIN[ruta]();
       return;
     }
     if (!S.registros.length && S.estado && !S.estado.listo) return; // sigue el mensaje de carga
@@ -492,10 +504,10 @@
           // No redibujar si el usuario está escribiendo en un filtro
           var r0 = location.hash.replace(/^#\/?/, '').split('/')[0];
           var editando = document.activeElement && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
-          if (!editando && r0 !== 'usuarios' && r0 !== 'sso') render();
+          if (!editando && !RUTAS_ADMIN[r0]) render();
         });
       }
-      if (!e.listo && !/^#\/(usuarios|sso)/.test(location.hash)) {
+      if (!e.listo && !/^#\/(exclusiones|usuarios|sso)/.test(location.hash)) {
         $('#contenido').innerHTML = e.error
           ? '<div class="th-alert th-alert--error"><svg class="th-icon"><use href="#i-alerta"/></svg>No se pudo calcular el control: ' + esc(e.error) + '</div>'
           : '<div class="th-empty"><strong>Calculando el control…</strong>El primer cálculo lee Oracle de Algoritmo y el MySQL de logística; puede tardar un rato.</div>';
@@ -718,6 +730,70 @@
         return api('api/auth/yo').then(function (y) { S.yo = y; }).catch(function () { /* sesión vencida: ya se mostró el ingreso */ });
       })
       .then(function () { if (S.yo) pantallaUsuarios(); });
+  }
+
+  // ------------------------------------------------------------------ administración: planilla de exclusiones
+
+  function pantallaExclusiones() {
+    setTitulo([{ t: 'Sistema' }], 'Exclusiones');
+    $('#contenido').innerHTML = '<div class="th-empty"><strong>Cargando exclusiones…</strong></div>';
+    cargarExclusiones();
+  }
+  function cargarExclusiones(resultado) {
+    return api('api/exclusiones').then(function (d) { if (location.hash.indexOf('#/exclusiones') === 0) dibujarExclusiones(d, resultado); })
+      .catch(function (e) { $('#contenido').innerHTML = '<div class="th-alert th-alert--error"><svg class="th-icon"><use href="#i-alerta"/></svg>' + esc(e.message) + '</div>'; });
+  }
+
+  function dibujarExclusiones(d, resultado) {
+    var cont = $('#contenido');
+    var activa = d.cargas.filter(function (c) { return c.activa; })[0];
+    var h = resultado ? '<div class="th-alert th-alert--ok cd-mb" role="status">' + esc(resultado) + '</div>' : '';
+    if (!activa) h += '<div class="th-alert th-alert--aviso cd-mb"><svg class="th-icon"><use href="#i-alerta"/></svg><span>Todavía no se cargó ninguna planilla en la app. Mientras tanto, el control intenta leer la de la carpeta de red.</span></div>';
+    if (activa) h += '<div class="th-kpis cd-mb">' + kpi('Filas en la planilla', num(activa.total), '', null) + kpi('Se aplican', num(activa.aplicables), '', null) + kpi('No se aplican', num(activa.sin_aplicar), activa.sin_aplicar ? 'Detalle al pie de la página' : '', null) + '</div>';
+    h += '<section class="th-card cd-mb"><div class="th-card__header"><div><h2 class="th-card__title">Cargar planilla</h2>' +
+      '<p class="th-card__subtitle">La planilla que cargues reemplaza completa a la que está en uso y el control se recalcula. Excel .xlsx con los títulos CP, Base y Observaciones en la primera fila (hoja Filtro). Bases válidas: ALG, WILLIAMS, AFIP, AFIP_COMMENT, STOP y TODAS.</p></div></div>' +
+      '<form id="form-exclusiones" class="cd-form"><label class="th-field"><span class="th-label">Archivo</span><input class="th-input" type="file" name="archivo" accept=".xlsx" required></label>' +
+      '<div class="th-toolbar__actions"><button class="th-btn th-btn--primario" type="submit">Cargar planilla</button>' +
+      (activa ? '<button class="th-btn th-btn--secundario" type="button" data-bajar="' + activa.id + '">Descargar la que está en uso</button>' : '') + '</div></form></section>';
+    if (d.cargas.length) {
+      h += '<h2 class="th-section-title">Planillas cargadas</h2><div class="th-table-wrap"><table class="th-table"><thead><tr><th>Fecha</th><th>Archivo</th><th>Cargada por</th><th class="num">Filas</th><th class="num">Se aplican</th><th>Estado</th><th></th></tr></thead><tbody>' +
+        d.cargas.map(function (c) {
+          return '<tr><td>' + esc(fechaHoraSql(c.fecha)) + '</td><td>' + esc(c.archivo) + '</td><td>' + esc(c.usuario || '—') + (c.origen === 'consola' ? ' <span class="cd-tenue">(instalación)</span>' : '') +
+            '</td><td class="num">' + num(c.total) + '</td><td class="num">' + num(c.aplicables) + '</td><td>' + (c.activa ? estado('En uso', 'ok') : estado('Anterior', 'neutro')) +
+            '</td><td><button class="th-btn th-btn--secundario th-btn--sm" type="button" data-bajar="' + c.id + '">Descargar</button>' +
+            (c.activa ? '' : ' <button class="th-btn th-btn--secundario th-btn--sm" type="button" data-usar="' + c.id + '">Volver a usar</button>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    if (d.sinAplicar.length) {
+      h += '<h2 class="th-section-title">Filas que no se aplican</h2><p class="cd-tenue cd-mb">El CP tiene que ser sucursal-número o un CTG, y la base, una de las válidas. Para corregirlas: descargá la planilla en uso, arreglá estas filas y volvé a cargarla.</p>' +
+        '<div class="th-table-wrap cd-scroll" tabindex="0"><table class="th-table"><thead><tr><th class="num">Fila</th><th>CP</th><th>Base</th><th>Motivo</th></tr></thead><tbody>' +
+        d.sinAplicar.map(function (f) { return '<tr><td class="num">' + esc(f.fila) + '</td><td>' + esc(f.cp) + '</td><td>' + esc(f.base) + '</td><td>' + esc(f.motivo) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    }
+    cont.innerHTML = h;
+
+    function actualizar(texto) { clearTimeout(sondeo); sondeo = setTimeout(ciclo, 1000); return cargarExclusiones(texto); }
+    $('#form-exclusiones').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var a = e.target.archivo.files[0], b = e.target.querySelector('[type=submit]');
+      if (!a) return;
+      b.disabled = true; b.textContent = 'Cargando…';
+      api('api/exclusiones', { method: 'POST', archivo: a }).then(function (r) {
+        return actualizar('Planilla cargada: ' + num(r.total) + ' filas, ' + num(r.aplicables) + ' se aplican. Exclusiones nuevas: ' + num(r.agregadas) + '; quitadas: ' + num(r.quitadas) + '. El control se está recalculando.');
+      }).catch(function (err) { toast(err.message, true); b.disabled = false; b.textContent = 'Cargar planilla'; });
+    });
+    cont.querySelectorAll('[data-bajar]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = d.cargas.filter(function (x) { return String(x.id) === b.dataset.bajar; })[0];
+        api('api/exclusiones/' + c.id + '/archivo', { descarga: true }).then(function (blob) { bajar(blob, c.archivo); }).catch(function (err) { toast(err.message, true); });
+      });
+    });
+    cont.querySelectorAll('[data-usar]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        api('api/exclusiones/' + b.dataset.usar + '/usar', { method: 'POST' }).then(function () { return actualizar('Se volvió a la planilla elegida. El control se está recalculando.'); })
+          .catch(function (err) { toast(err.message, true); b.disabled = false; });
+      });
+    });
   }
 
   // ------------------------------------------------------------------ administración: Microsoft (SSO)
