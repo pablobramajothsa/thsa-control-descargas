@@ -120,11 +120,11 @@ export async function leerFuentes(cfg, desdeIso, desdeEgresosIso, fuentes, aviso
       if (!r) { fuentes[nombre] = { origen: null, filasUsadas: 0, ms: Date.now() - t0, sinTabla: true }; return []; }
       fuentes[nombre] = { origen: r.origen, filasUsadas: r.filas.length, ms: Date.now() - t0, conFecha: !!campoFecha,
         ultimoDato: r.ultimoDato !== undefined ? r.ultimoDato : campoFecha ? maxDe(r.filas, campoFecha) : null };
-      if (r.faltan.length) avisos.push(`${nombre}: la tabla no tiene las columnas ${r.faltan.join(', ')}.`);
+      if (r.faltan.length) avisos.push({ texto: `${nombre}: la tabla no tiene las columnas ${r.faltan.join(', ')}.`, publico: `${nombre}: faltan datos en esta fuente.` });
       return r.filas;
     } catch (e) {
       fuentes[nombre] = { origen: null, error: e.message, ms: Date.now() - t0 };
-      avisos.push(`${nombre}: no se pudo leer (${e.message}).`);
+      avisos.push({ texto: `${nombre}: no se pudo leer (${e.message}).`, publico: `${nombre}: no se pudo leer.` });
       return [];
     }
   }

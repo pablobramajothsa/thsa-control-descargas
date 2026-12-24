@@ -92,7 +92,7 @@
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, error ? 6000 : 2500);
   }
-  function esAdmin() { return !!(S.yo && S.yo.rol === 'admin'); }
+  function esSuperadmin() { return !!(S.yo && S.yo.rol === 'superadmin'); }
 
   function flagCelda(k, v) {
     var f = FLAG[k];
@@ -156,7 +156,7 @@
     if (!e) return '';
     var err = e.error && e.listo ? '<div class="th-alert th-alert--error" role="alert"><svg class="th-icon"><use href="#i-alerta"/></svg><span>' + esc(e.error) + '</span></div>' : '';
     return err + (e.avisos || []).map(function (a) {
-      return '<div class="th-alert th-alert--aviso" role="status"><svg class="th-icon"><use href="#i-alerta"/></svg><span>' + esc(a) + ' <a href="#/fuentes">Ver fuentes</a></span></div>';
+      return '<div class="th-alert th-alert--aviso" role="status"><svg class="th-icon"><use href="#i-alerta"/></svg><span>' + esc(a) + (esSuperadmin() ? ' <a href="#/fuentes">Ver fuentes</a>' : '') + '</span></div>';
     }).join('');
   }
 
@@ -438,7 +438,7 @@
           '<div class="th-table-wrap"><table class="th-table"><thead><tr><th class="num">Fila</th><th>CP</th><th>Base</th><th>Motivo</th></tr></thead><tbody>' +
           x.ejemplosDescartadas.map(function (d) { return '<tr><td class="num">' + esc(d.fila) + '</td><td>' + esc(d.cp) + '</td><td>' + esc(d.base) + '</td><td>' + esc(d.motivo) + '</td></tr>'; }).join('') +
           '</tbody></table></div>' : '') +
-        (esAdmin() ? '<p class="cd-mt"><a class="th-btn th-btn--secundario" href="#/exclusiones">Cargar o descargar la planilla</a></p>' : '') + '</section>';
+        (esSuperadmin() ? '<p class="cd-mt"><a class="th-btn th-btn--secundario" href="#/exclusiones">Cargar o descargar la planilla</a></p>' : '') + '</section>';
     }
     $('#contenido').innerHTML = h;
   }
@@ -458,22 +458,22 @@
     if (app.dataset.drawer === 'open') { app.dataset.drawer = 'closed'; document.body.style.overflow = ''; }
   }
 
-  // Pantallas de administración: no dependen del cálculo ni se redibujan cuando termina.
-  var RUTAS_ADMIN = { exclusiones: pantallaExclusiones, usuarios: pantallaUsuarios, sso: pantallaSso };
+  // Pantallas de superadmin (con Fuentes de datos): no dependen del cálculo ni se redibujan cuando termina.
+  var RUTAS_SUPERADMIN = { exclusiones: pantallaExclusiones, usuarios: pantallaUsuarios, sso: pantallaSso };
 
   function render() {
     var partes = (location.hash.replace(/^#\/?/, '') || 'resumen').split('/');
     var ruta = partes[0];
     if (!S.yo) return;
-    if (RUTAS_ADMIN[ruta] && esAdmin()) {
+    if (RUTAS_SUPERADMIN[ruta] && esSuperadmin()) {
       marcarMenu(ruta);
-      RUTAS_ADMIN[ruta]();
+      RUTAS_SUPERADMIN[ruta]();
       return;
     }
     if (!S.registros.length && S.estado && !S.estado.listo) return; // sigue el mensaje de carga
     if (ruta === 'general') { marcarMenu('general'); pantallaGeneral(null); }
     else if (ruta === 'vista' && VISTA[partes[1]]) { marcarMenu('vista/' + partes[1]); pantallaGeneral(partes[1]); }
-    else if (ruta === 'fuentes') { marcarMenu('fuentes'); pantallaFuentes(); }
+    else if (ruta === 'fuentes' && esSuperadmin()) { marcarMenu('fuentes'); pantallaFuentes(); }
     else if (ruta === 'ficha' && partes[1]) { marcarMenu('general'); pantallaGeneral(null); abrirFicha(decodeURIComponent(partes[1])); }
     else { marcarMenu('resumen'); pantallaResumen(); }
   }
@@ -504,7 +504,7 @@
           // No redibujar si el usuario está escribiendo en un filtro
           var r0 = location.hash.replace(/^#\/?/, '').split('/')[0];
           var editando = document.activeElement && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
-          if (!editando && !RUTAS_ADMIN[r0]) render();
+          if (!editando && !RUTAS_SUPERADMIN[r0]) render();
         });
       }
       if (!e.listo && !/^#\/(exclusiones|usuarios|sso)/.test(location.hash)) {
@@ -589,9 +589,9 @@
     $('#login').classList.add('oculto'); errorLogin('');
     var y = S.yo, n = String(y.nombre || y.email || '?').trim();
     $('#u-name').textContent = n; $('#u-ini').textContent = n.charAt(0).toUpperCase();
-    $('#u-role').textContent = esAdmin() ? 'Administrador' : 'Usuario';
+    $('#u-role').textContent = esSuperadmin() ? 'Superadmin' : 'Usuario';
     $('#salir').classList.remove('oculto');
-    document.querySelectorAll('.nav-admin').forEach(function (li) { li.classList.toggle('oculto', !esAdmin()); });
+    document.querySelectorAll('.nav-superadmin').forEach(function (li) { li.classList.toggle('oculto', !esSuperadmin()); });
     if (!S.registros.length) $('#contenido').innerHTML = '<div class="th-empty"><strong>Cargando el control…</strong>El primer cálculo lee Oracle de Algoritmo y el MySQL de logística; puede tardar un rato.</div>';
     render();
     ciclo();
@@ -603,7 +603,7 @@
     S.registros = []; S.generado = null; S.estado = null;
     SS.set('sso-omitir', '1'); // que no vuelva a entrar solo con la sesión de Microsoft
     $('#salir').classList.add('oculto');
-    document.querySelectorAll('.nav-admin').forEach(function (li) { li.classList.add('oculto'); });
+    document.querySelectorAll('.nav-superadmin').forEach(function (li) { li.classList.add('oculto'); });
     $('#u-name').textContent = 'Sin sesión'; $('#u-ini').textContent = '·'; $('#u-role').textContent = '';
     $('#chip-actualizado').textContent = '';
     if ($('#ficha').open) $('#ficha').close();
@@ -641,16 +641,16 @@
     api('api/usuarios').then(function (U) {
       if (location.hash.indexOf('#/usuarios') !== 0) return;
       var activos = U.filter(function (u) { return u.activo; }).length;
-      var admins = U.filter(function (u) { return u.activo && u.rol === 'admin'; }).length;
+      var admins = U.filter(function (u) { return u.activo && u.rol === 'superadmin'; }).length;
       var filas = U.map(function (u) {
         var via = [u.vinculado_entra ? 'Microsoft' : '', u.tiene_password ? 'Contraseña' : ''].filter(Boolean).join(' · ');
         return '<tr' + (u.activo ? '' : ' class="cd-inactivo"') + '>' +
           '<td><strong>' + esc(u.nombre) + '</strong><div class="cd-tenue">' + esc(u.email) + ' · ' + esc(ORIGEN[u.alta_origen] || '') + '</div></td>' +
           '<td>' + esc(u.departamento || '—') + '</td>' +
-          '<td>' + estado(u.rol === 'admin' ? 'Administrador' : 'Usuario', u.rol === 'admin' ? 'info' : 'neutro') + '</td>' +
-          '<td><select class="th-select" data-u-rol="' + u.id + '" aria-label="Regla de rol de ' + esc(u.nombre) + '">' +
+          '<td>' + estado(u.rol === 'superadmin' ? 'Superadmin' : 'Usuario', u.rol === 'superadmin' ? 'info' : 'neutro') + '</td>' +
+          '<td><select class="th-select" data-u-rol="' + u.id + '" aria-label="Regla de perfil de ' + esc(u.nombre) + '">' +
             '<option value="auto"' + (u.rol_manual ? '' : ' selected') + '>Automático (por departamento)</option>' +
-            '<option value="admin"' + (u.rol_manual && u.rol === 'admin' ? ' selected' : '') + '>Fijo: administrador</option>' +
+            '<option value="superadmin"' + (u.rol_manual && u.rol === 'superadmin' ? ' selected' : '') + '>Fijo: superadmin</option>' +
             '<option value="usuario"' + (u.rol_manual && u.rol === 'usuario' ? ' selected' : '') + '>Fijo: usuario</option></select></td>' +
           '<td><label class="th-check"><input type="checkbox" data-u-activo="' + u.id + '"' + (u.activo ? ' checked' : '') + '> Activo</label></td>' +
           '<td>' + (via ? esc(via) : '<span class="cd-tenue">Microsoft (al primer ingreso)</span>') + '</td>' +
@@ -658,9 +658,9 @@
       }).join('');
       var ssoOk = S.sso && S.sso.configurado;
       cont.innerHTML =
-        '<div class="th-kpis cd-mb">' + kpi('Usuarios activos', num(activos), '', null) + kpi('Administradores', num(admins), '', null) + '</div>' +
-        '<div class="th-alert th-alert--info cd-mb"><svg class="th-icon"><use href="#i-info"/></svg>Con rol automático, quien es del departamento configurado en Microsoft (SSO) entra como administrador y el resto como usuario; se recalcula en cada ingreso. Un rol fijo no cambia con el departamento.</div>' +
-        '<div class="th-split"><div class="th-table-wrap"><table class="th-table cd-tabla-admin"><thead><tr><th>Persona</th><th>Departamento</th><th>Rol actual</th><th>Regla de rol</th><th>Estado</th><th>Ingresa con</th><th class="num">Último ingreso con Microsoft</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
+        '<div class="th-kpis cd-mb">' + kpi('Usuarios activos', num(activos), '', null) + kpi('Superadmin', num(admins), '', null) + '</div>' +
+        '<div class="th-alert th-alert--info cd-mb"><svg class="th-icon"><use href="#i-info"/></svg>Con perfil automático, quien es de un departamento configurado en Microsoft (SSO) entra como superadmin, con acceso completo. El resto entra como usuario: ve todo el control, sin fuentes de datos, exclusiones, usuarios ni configuración. Se recalcula en cada ingreso; un perfil fijo no cambia con el departamento.</div>' +
+        '<div class="th-split"><div class="th-table-wrap"><table class="th-table cd-tabla-admin"><thead><tr><th>Persona</th><th>Departamento</th><th>Perfil</th><th>Regla de perfil</th><th>Estado</th><th>Ingresa con</th><th class="num">Último ingreso con Microsoft</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
         '<aside class="th-stack">' +
           '<section class="th-card"><div class="th-card__header"><h2 class="th-card__title">Agregar desde Microsoft</h2></div>' +
             (ssoOk ? '<label class="th-field"><span class="th-label">Buscar en el directorio</span><input class="th-input" id="dir-q" placeholder="Nombre o correo (mínimo 2 letras)" autocomplete="off"></label><div id="dir-res" class="th-stack cd-mt"></div>'
@@ -670,7 +670,7 @@
             '<form id="alta-manual" class="cd-form">' +
               '<label class="th-field"><span class="th-label">Correo</span><input class="th-input" name="email" type="email" required></label>' +
               '<label class="th-field"><span class="th-label">Nombre</span><input class="th-input" name="nombre"></label>' +
-              '<label class="th-field"><span class="th-label">Rol</span><select class="th-select" name="rol"><option value="">Automático</option><option value="admin">Administrador</option><option value="usuario">Usuario</option></select></label>' +
+              '<label class="th-field"><span class="th-label">Perfil</span><select class="th-select" name="rol"><option value="">Automático</option><option value="superadmin">Superadmin</option><option value="usuario">Usuario</option></select></label>' +
               '<label class="th-field"><span class="th-label">Contraseña (opcional, 10 caracteres o más)</span><input class="th-input" name="password" type="password" autocomplete="new-password"></label>' +
               '<button class="th-btn th-btn--primario" type="submit">Agregar usuario</button></form></section>' +
         '</aside></div>';
@@ -706,7 +706,7 @@
         dirRes = r.resultados || [];
         box.innerHTML = dirRes.length ? dirRes.map(function (p, i) {
           return '<div class="th-datarow cd-dir"><span><strong>' + esc(p.nombre) + '</strong><br><span class="cd-tenue">' + esc(p.email) + ' · ' + esc(p.departamento || 'sin departamento') + '</span></span>' +
-            (p.yaEnApp ? estado('Ya está', 'neutro') : '<button class="th-btn th-btn--secundario th-btn--sm" type="button" data-alta="' + i + '">Agregar (' + (p.rolSugerido === 'admin' ? 'admin' : 'usuario') + ')</button>') + '</div>';
+            (p.yaEnApp ? estado('Ya está', 'neutro') : '<button class="th-btn th-btn--secundario th-btn--sm" type="button" data-alta="' + i + '">Agregar (' + (p.rolSugerido === 'superadmin' ? 'superadmin' : 'usuario') + ')</button>') + '</div>';
         }).join('') : '<p class="cd-tenue">No hay coincidencias.</p>';
         box.querySelectorAll('[data-alta]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -828,7 +828,7 @@
         '<div class="th-grid th-grid--2">' +
           '<label class="th-field"><span class="th-label">Vencimiento del secreto</span><input class="th-input" name="secret_vence" type="date" value="' + esc(c.secret_vence || '') + '"></label>' +
           '<label class="th-field"><span class="th-label">Dirección pública de la app' + org('app_base_url') + '</span><input class="th-input" name="app_base_url" value="' + esc(c.app_base_url) + '" placeholder="https://controldescargas.tomashnos.com.ar"></label></div>' +
-        '<label class="th-field"><span class="th-label">Departamentos de Microsoft que son administradores (separados por coma)</span><input class="th-input" name="admin_departamentos" value="' + esc(c.admin_departamentos) + '"></label>' +
+        '<label class="th-field"><span class="th-label">Departamentos de Microsoft con perfil superadmin (separados por coma)</span><input class="th-input" name="admin_departamentos" value="' + esc(c.admin_departamentos) + '"></label>' +
         '<label class="th-check"><input type="checkbox" name="alta_automatica"' + (c.alta_automatica ? ' checked' : '') + '> Dar de alta automáticamente como usuario a cualquier persona de la organización que entre con Microsoft</label>' +
         '<div class="th-toolbar__actions"><button class="th-btn th-btn--primario" type="submit">Guardar</button><button class="th-btn th-btn--secundario" type="button" id="sso-probar">Probar conexión con Microsoft</button></div>' +
         '<div id="sso-prueba"></div></form></section>' +

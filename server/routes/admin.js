@@ -1,13 +1,13 @@
 /**
- * /api/admin y /api/usuarios (solo administradores): configuración de Microsoft (SSO), reglas de rol
+ * /api/admin y /api/usuarios (solo superadmin): configuración de Microsoft (SSO), reglas de rol
  * y alta, baja y modificación de usuarios (§8 y §10 del estándar SSO THSA). Copiado de ALG CORE.
  */
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb, getConfig, setConfig, auditar } from '../db.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireSuperadmin } from '../middleware/auth.js';
 import { cfg, configurado, activo, faltantes, REDIRECT_URI, buscarEnDirectorio, probarConfiguracion } from '../services/entraId.js';
-import { departamentosAdmin, altaAutomatica, rolSugerido } from '../services/roles.js';
+import { ROLES, departamentosAdmin, altaAutomatica, rolSugerido } from '../services/roles.js';
 
 const router = Router();
 
@@ -37,9 +37,9 @@ function estadoSso() {
   };
 }
 
-router.get('/admin/entra-config', requireAuth, requireAdmin, (req, res) => res.json(estadoSso()));
+router.get('/admin/entra-config', requireAuth, requireSuperadmin, (req, res) => res.json(estadoSso()));
 
-router.put('/admin/entra-config', requireAuth, requireAdmin, (req, res) => {
+router.put('/admin/entra-config', requireAuth, requireSuperadmin, (req, res) => {
   const { tenant_id, client_id, client_secret, app_base_url, secret_vence, admin_departamentos, alta_automatica, entra_activo } = req.body || {};
   const s = (v) => String(v ?? '').trim();
   if (tenant_id !== undefined && s(tenant_id) && !GUID.test(s(tenant_id))) return res.status(400).json({ error: 'El Id. de inquilino tiene que ser un GUID.' });
@@ -51,14 +51,14 @@ router.put('/admin/entra-config', requireAuth, requireAdmin, (req, res) => {
     if (u.protocol !== 'https:' && u.hostname !== 'localhost') return res.status(400).json({ error: 'La dirección pública tiene que ser https (Microsoft no acepta http salvo en localhost).' });
   }
   if (secret_vence !== undefined && s(secret_vence) && !FECHA.test(s(secret_vence))) return res.status(400).json({ error: 'La fecha de vencimiento no es válida.' });
-  if (admin_departamentos !== undefined && !s(admin_departamentos)) return res.status(400).json({ error: 'Indicá al menos un departamento administrador.' });
+  if (admin_departamentos !== undefined && !s(admin_departamentos)) return res.status(400).json({ error: 'Indicá al menos un departamento con perfil superadmin.' });
 
   if (tenant_id !== undefined) setConfig('entra_tenant_id', s(tenant_id), 'Id. de inquilino de Entra ID');
   if (client_id !== undefined) setConfig('entra_client_id', s(client_id), 'Id. de aplicación de Entra ID');
   if (app_base_url !== undefined) setConfig('app_base_url', s(app_base_url).replace(/\/+$/, ''), 'Dirección pública de la app');
   if (secret_vence !== undefined) setConfig('entra_secret_vence', s(secret_vence), 'Vencimiento del secreto de Entra ID');
   if (client_secret !== undefined) setConfig('entra_client_secret', s(client_secret), 'Secreto de cliente de Entra ID (secreto)');
-  if (admin_departamentos !== undefined) setConfig('admin_departamentos', s(admin_departamentos), 'Departamentos de Entra que son administradores');
+  if (admin_departamentos !== undefined) setConfig('admin_departamentos', s(admin_departamentos), 'Departamentos de Entra con perfil superadmin');
   if (entra_activo !== undefined) setConfig('entra_activo', entra_activo ? '1' : '0', 'Ingreso con Microsoft habilitado');
   if (alta_automatica !== undefined) setConfig('alta_automatica', alta_automatica ? '1' : '0', 'Alta automática como usuario al entrar con Microsoft');
   auditar(req.user.email, 'config_sso', {
@@ -68,9 +68,9 @@ router.put('/admin/entra-config', requireAuth, requireAdmin, (req, res) => {
   res.json(estadoSso());
 });
 
-router.post('/admin/entra-config/probar', requireAuth, requireAdmin, async (req, res) => res.json(await probarConfiguracion()));
+router.post('/admin/entra-config/probar', requireAuth, requireSuperadmin, async (req, res) => res.json(await probarConfiguracion()));
 
-router.get('/admin/entra/directorio', requireAuth, requireAdmin, async (req, res) => {
+router.get('/admin/entra/directorio', requireAuth, requireSuperadmin, async (req, res) => {
   if (!configurado()) return res.status(503).json({ error: 'El ingreso con Microsoft no está configurado.', faltan: faltantes() });
   const buscar = String(req.query.buscar || '').trim();
   if (buscar.length < 2) return res.json({ resultados: [] });
@@ -96,18 +96,19 @@ router.get('/admin/entra/directorio', requireAuth, requireAdmin, async (req, res
 });
 
 // ── ABM de usuarios (§10) ───────────────────────────────────────────────────────────────
-router.get('/usuarios', requireAuth, requireAdmin, (req, res) => {
+router.get('/usuarios', requireAuth, requireSuperadmin, (req, res) => {
   const filas = getDb().prepare(`SELECT id, email, nombre, rol, rol_manual, departamento, activo, alta_origen, creado,
       ultimo_login_entra, entra_oid IS NOT NULL AS vinculado_entra, password_hash IS NOT NULL AS tiene_password
       FROM usuarios ORDER BY activo DESC, rol, nombre`).all();
   res.json(filas.map((u) => ({ ...u, vinculado_entra: !!u.vinculado_entra, tiene_password: !!u.tiene_password, activo: !!u.activo, rol_manual: !!u.rol_manual })));
 });
 
-router.post('/usuarios', requireAuth, requireAdmin, (req, res) => {
+router.post('/usuarios', requireAuth, requireSuperadmin, (req, res) => {
   const b = req.body || {};
   const email = String(b.email || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'El correo no es válido.' });
-  const rol = b.rol === 'admin' ? 'admin' : b.rol === 'usuario' ? 'usuario' : null;
+  const rol = b.rol && b.rol !== 'auto' ? String(b.rol) : null; // sin rol: automático, según el departamento
+  if (rol && !ROLES.includes(rol)) return res.status(400).json({ error: 'Perfil inválido.' });
   const password = String(b.password || '');
   if (!password && !configurado()) return res.status(400).json({ error: 'Sin el ingreso con Microsoft configurado, el usuario necesita contraseña.' });
   if (password && password.length < 10) return res.status(400).json({ error: 'La contraseña tiene que tener al menos 10 caracteres.' });
@@ -125,7 +126,7 @@ router.post('/usuarios', requireAuth, requireAdmin, (req, res) => {
   res.status(201).json({ id: r.lastInsertRowid });
 });
 
-router.put('/usuarios/:id', requireAuth, requireAdmin, (req, res) => {
+router.put('/usuarios/:id', requireAuth, requireSuperadmin, (req, res) => {
   const db = getDb();
   const id = Number(req.params.id);
   const u = db.prepare('SELECT * FROM usuarios WHERE id = ?').get(id);
@@ -141,12 +142,12 @@ router.put('/usuarios/:id', requireAuth, requireAdmin, (req, res) => {
   }
   if (b.rol !== undefined) {
     if (b.rol === 'auto') { cambios.rol_manual = 0; cambios.rol = rolSugerido(u.departamento, u.email); }
-    else if (b.rol === 'admin' || b.rol === 'usuario') { cambios.rol_manual = 1; cambios.rol = b.rol; }
-    else return res.status(400).json({ error: 'Rol inválido.' });
+    else if (ROLES.includes(b.rol)) { cambios.rol_manual = 1; cambios.rol = b.rol; }
+    else return res.status(400).json({ error: 'Perfil inválido.' });
   }
   if (b.activo !== undefined) cambios.activo = b.activo ? 1 : 0;
-  if (id === req.user.id && (cambios.activo === 0 || (cambios.rol && cambios.rol !== 'admin'))) {
-    return res.status(400).json({ error: 'No podés quitarte el rol de administrador ni desactivarte a vos mismo.' });
+  if (id === req.user.id && (cambios.activo === 0 || (cambios.rol && cambios.rol !== 'superadmin'))) {
+    return res.status(400).json({ error: 'No podés quitarte el perfil superadmin ni desactivarte a vos mismo.' });
   }
   if (b.password !== undefined && b.password !== '') {
     if (String(b.password).length < 10) return res.status(400).json({ error: 'La contraseña tiene que tener al menos 10 caracteres.' });

@@ -5,12 +5,12 @@
  *   GET  /api/salud              sin sesión: para el monitoreo y el instalador
  *   POST /api/auth/login         ingreso con contraseña           (routes/auth.js)
  *   GET  /api/auth/entra/*       ingreso con Microsoft            (routes/auth.js)
- *   GET  /api/estado             parámetros, fuentes, avisos y hora del último cálculo
+ *   GET  /api/estado             parámetros, avisos y hora del último cálculo; fuentes y bases, solo superadmin
  *   GET  /api/registros          estado de cada CP/CTG (la app filtra y agrega del lado del navegador)
  *   GET  /api/ficha/:id          filas de cada fuente para una CP/CTG
  *   POST /api/recalcular         fuerza un recálculo
- *   /api/usuarios, /api/admin/*  solo administradores             (routes/admin.js)
- *   /api/exclusiones             planilla de exclusiones, solo administradores (routes/exclusiones.js)
+ *   /api/usuarios, /api/admin/*  solo superadmin                  (routes/admin.js)
+ *   /api/exclusiones             planilla de exclusiones, solo superadmin (routes/exclusiones.js)
  */
 import { config } from './lib/config.js'; // primero: carga server/.env antes que el resto lea process.env
 import './log.js';
@@ -28,13 +28,13 @@ import { infoBases } from './lib/bases.js';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const MIN_ENTRE_RECALCULOS_MS = 2 * 60 * 1000;
 
 let resultado = null;      // último cálculo completo
 let registrosGz = null;    // /api/registros ya serializado y comprimido
 let calculando = null;     // promesa del cálculo en curso
-let ultimoError = null;
+let ultimoError = null;      // { texto, publico }: publico es lo que ve el perfil usuario
 let ultimoFin = 0;
 
 async function recalcular() {
@@ -46,8 +46,9 @@ async function recalcular() {
       // Si una base no respondió, se conserva el cálculo anterior completo en lugar de mostrar el control a medias.
       const fallidas = Object.entries(r.fuentes).filter(([, f]) => f.error).map(([n]) => n);
       if (fallidas.length && resultado && !Object.values(resultado.fuentes).some((f) => f.error)) {
-        ultimoError = `No se pudo leer ${fallidas.join(', ')}. Se siguen mostrando los datos del cálculo anterior.`;
-        console.warn(ultimoError, r.avisos.join(' | '));
+        const texto = `No se pudo leer ${fallidas.join(', ')}. Se siguen mostrando los datos del cálculo anterior.`;
+        ultimoError = { texto, publico: texto };
+        console.warn(texto, r.avisos.join(' | '));
         return;
       }
       resultado = r;
@@ -55,7 +56,7 @@ async function recalcular() {
       ultimoError = null;
       console.log(`Listo: ${r.registros.length} CP/CTG en ${(r.duracionMs / 1000).toFixed(1)} s.`, r.avisos.length ? `Avisos: ${r.avisos.join(' | ')}` : '');
     } catch (e) {
-      ultimoError = e.message;
+      ultimoError = { texto: e.message, publico: 'Hubo un problema al calcular. Avisale a Tecnología.' };
       console.error('Error al recalcular:', e);
     } finally {
       calculando = null;
@@ -70,18 +71,24 @@ function recalcularConCambios() {
   if (calculando) calculando.then(recalcular); else recalcular();
 }
 
-function resumenEstado() {
-  return {
+/** Estado para la app. Fuentes, bases, exclusiones y detalles de error son parametrización técnica: solo van a superadmin. */
+function resumenEstado(user) {
+  const completo = user.rol === 'superadmin';
+  const comun = {
     version: VERSION,
     listo: !!resultado,
     calculando: !!calculando,
-    error: ultimoError,
+    error: (completo ? ultimoError?.texto : ultimoError?.publico) ?? null,
     generado: resultado?.generado ?? null,
-    duracionMs: resultado?.duracionMs ?? null,
     minutosRecalculo: config.minutosRecalculo,
     parametros: resultado?.parametros ?? null,
+    avisos: (completo ? resultado?.avisos : resultado?.avisosUsuario) ?? [],
+  };
+  if (!completo) return comun;
+  return {
+    ...comun,
+    duracionMs: resultado?.duracionMs ?? null,
     fuentes: resultado?.fuentes ?? null,
-    avisos: resultado?.avisos ?? [],
     exclusiones: resultado?.exclusiones ?? null,
     bases: infoBases(config),
   };
@@ -127,7 +134,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', rutasExclusiones(recalcularConCambios));
 
-app.get('/api/estado', requireAuth, (req, res) => res.set('Cache-Control', 'no-store').json(resumenEstado()));
+app.get('/api/estado', requireAuth, (req, res) => res.set('Cache-Control', 'no-store').json(resumenEstado(req.user)));
 
 app.get('/api/registros', requireAuth, (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -150,12 +157,12 @@ app.get('/api/ficha/:id', requireAuth, (req, res) => {
 app.post('/api/recalcular', requireAuth, (req, res) => {
   // Cualquier usuario puede pedirlo; el candado evita cálculos en paralelo y el mínimo, que se repitan sin sentido.
   const espera = ultimoFin + MIN_ENTRE_RECALCULOS_MS - Date.now();
-  if (!calculando && espera > 0 && req.user.rol !== 'admin') {
+  if (!calculando && espera > 0 && req.user.rol !== 'superadmin') {
     return res.status(429).json({ error: `Se recalculó hace instantes. Probá de nuevo en ${Math.ceil(espera / 1000)} s.` });
   }
   console.log(`Recálculo pedido por ${req.user.email}`);
   recalcular();
-  res.status(202).json(resumenEstado());
+  res.status(202).json(resumenEstado(req.user));
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta inexistente' }));

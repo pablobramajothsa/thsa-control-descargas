@@ -132,9 +132,10 @@ async function leerExclusiones(cfg, avisos) {
     if (p) return { ...interpretarExclusiones(await leerHojaXlsx(p.contenido, HOJA_EXCLUSIONES)), planilla: { archivo: p.archivo, fecha: p.fecha, usuario: p.usuario } };
     if (cfg.rutaExclusiones) return interpretarExclusiones(await leerHojaXlsx(cfg.rutaExclusiones, HOJA_EXCLUSIONES));
   } catch (e) {
-    avisos.push(p
+    const texto = p
       ? `No se pudo leer la planilla de exclusiones cargada en la app (${e.message}). Se calcula sin exclusiones.`
-      : `No hay una planilla de exclusiones cargada en la app y no se pudo leer la de la red (${e.message}). Se calcula sin exclusiones: un administrador puede cargarla en Sistema → Exclusiones.`);
+      : `No hay una planilla de exclusiones cargada en la app y no se pudo leer la de la red (${e.message}). Se calcula sin exclusiones: un superadmin puede cargarla en Sistema → Exclusiones.`;
+    avisos.push({ texto, publico: 'No se pudo leer la planilla de exclusiones: el control se calcula sin exclusiones.' });
   }
   return interpretarExclusiones([]);
 }
@@ -143,7 +144,7 @@ async function leerExclusiones(cfg, avisos) {
 
 /**
  * @param {object} cfg rutas y parámetros (ver config.js)
- * @returns {{generado, parametros, fuentes, avisos, exclusiones, registros, detalle}}
+ * @returns {{generado, parametros, fuentes, avisos, avisosUsuario, exclusiones, registros, detalle}}
  */
 export async function calcularControl(cfg) {
   const t0 = Date.now();
@@ -367,7 +368,8 @@ export async function calcularControl(cfg) {
     duracionMs: Date.now() - t0,
     parametros: { desde: serialAIso(desde), fechaCorte: serialAIso(fechaCorte), diasAtras: cfg.diasAtras, diasGracia: cfg.diasGracia },
     fuentes,
-    avisos,
+    avisos: avisos.map((a) => a.texto ?? a),
+    avisosUsuario: avisos.map((a) => a.publico ?? a), // sin detalles técnicos, para el perfil usuario
     exclusiones: { planilla: exclusiones.planilla ?? null, total: exclusiones.total, aplicables: exclusiones.aplicables, descartadas: exclusiones.descartadas.length, ejemplosDescartadas: exclusiones.descartadas.slice(0, 20) },
     registros,
     detalle,

@@ -1,7 +1,7 @@
 /**
  * Sesión propia de la app: JWT { id, email, nombre, rol } por 24 h (estándar SSO THSA §5 y §14).
  *
- * En cada pedido se relee el usuario de la base: si un administrador lo desactiva o le cambia
+ * En cada pedido se relee el usuario de la base: si un superadmin lo desactiva o le cambia
  * el rol, el cambio rige enseguida y no recién cuando vence el token.
  */
 import crypto from 'crypto';
@@ -37,7 +37,7 @@ export function requireAuth(req, res, next) {
   }
 }
 
-export function requireAdmin(req, res, next) {
-  if (req.user?.rol !== 'admin') return res.status(403).json({ error: 'Se requieren permisos de administrador.' });
+export function requireSuperadmin(req, res, next) {
+  if (req.user?.rol !== 'superadmin') return res.status(403).json({ error: 'Tu perfil no tiene acceso a esta función: es solo para superadmin.' });
   next();
 }

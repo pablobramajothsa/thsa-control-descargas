@@ -1,10 +1,10 @@
 /**
- * /api/exclusiones (solo administradores): carga, descarga e historial de la planilla de exclusiones.
+ * /api/exclusiones (solo superadmin): carga, descarga e historial de la planilla de exclusiones.
  * El archivo viaja como cuerpo binario y su nombre en la cabecera X-Archivo.
  */
 import express, { Router } from 'express';
 import { auditar } from '../db.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requireSuperadmin } from '../middleware/auth.js';
 import { PlanillaInvalida, cargarPlanilla, listarPlanillas, planillaActiva, planillaPorId, sinAplicar, usarPlanilla } from '../services/exclusiones.js';
 
 const MAX = '5mb';
@@ -17,7 +17,7 @@ const nombreArchivo = (v) => {
 /** @param {() => void} alCambiar se llama cuando cambia la planilla en uso (recalcula el control) */
 export default function rutasExclusiones(alCambiar) {
   const router = Router();
-  router.use('/exclusiones', requireAuth, requireAdmin);
+  router.use('/exclusiones', requireAuth, requireSuperadmin);
 
   router.get('/exclusiones', async (req, res) => {
     const activa = planillaActiva();

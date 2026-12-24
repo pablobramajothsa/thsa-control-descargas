@@ -1,6 +1,6 @@
 {
   "name": "thsa-control-descargas",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Control de Descargas (Tomás Hnos.): cruza Algoritmo, Williams, STOP y AFIP por carta de porte. Ingreso con Microsoft (estándar SSO THSA).",
   "type": "module",

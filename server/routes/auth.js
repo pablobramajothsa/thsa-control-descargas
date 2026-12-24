@@ -93,7 +93,7 @@ router.get('/entra/callback', async (req, res) => {
     if (!u) {
       if (!altaAutomatica()) return volver(res, { error: 'no_habilitado', email: ident.email });
       // El alta automática es solo para gente de Tomás Hnos.: un invitado externo del inquilino (o alguien de quien
-      // Graph no devolvió el tipo de cuenta) necesita que un administrador lo dé de alta a mano.
+      // Graph no devolvió el tipo de cuenta) necesita que un superadmin lo dé de alta a mano.
       if (perfil.tipo !== 'Member') {
         console.warn(`[ENTRA] Alta automática rechazada para ${ident.email}: tipo de cuenta "${perfil.tipo || 'desconocido'}".`);
         return volver(res, { error: 'no_habilitado', email: ident.email });
@@ -108,7 +108,7 @@ router.get('/entra/callback', async (req, res) => {
     if (!u.activo) return volver(res, { error: 'desactivado', email: ident.email });
 
     // Rol automático: se recalcula con el departamento vigente en cada ingreso, salvo que un
-    // administrador lo haya fijado a mano.
+    // superadmin lo haya fijado a mano.
     if (!u.rol_manual && perfil.departamento !== undefined) {
       const rol = rolSugerido(perfil.departamento, u.email);
       db.prepare('UPDATE usuarios SET rol = ?, departamento = ? WHERE id = ?').run(rol, perfil.departamento || null, u.id);

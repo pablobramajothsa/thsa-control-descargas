@@ -40,7 +40,7 @@ param(
   [int]$Puerto = 3080,
   # Dirección pública (https) con la que entran los usuarios. Arma la URI de redirección de Microsoft.
   [string]$UrlPublica = '',
-  # Primer administrador (entra con contraseña mientras el ingreso con Microsoft esté apagado).
+  # Primer usuario superadmin (entra con contraseña mientras el ingreso con Microsoft esté apagado).
   [string]$AdminEmail = '',
   [string]$AdminNombre = '',
   # Cuenta de dominio con la que corre el servidor (DOMINIO\usuario). Vacío = SYSTEM.
@@ -289,6 +289,13 @@ if (-not (Test-Path $envPath)) {
 } else {
   $lineas = [IO.File]::ReadAllLines($envPath, $utf8)
   if ($UrlPublica) { $lineas = Set-Clave $lineas 'APP_BASE_URL' $UrlPublica; Info "APP_BASE_URL actualizada a $UrlPublica." }
+  if ($lineas -match '^\s*ADMIN_DEPARTAMENTOS=\s*Sistemas\s*$') {
+    # .env de las primeras versiones: solo Sistemas administraba y no había alta automática. Al cambiar el valor,
+    # esto corre una sola vez: lo que se configure después se respeta.
+    $lineas = Set-Clave $lineas 'ADMIN_DEPARTAMENTOS' 'Sistemas, Tecnología'
+    $lineas = Set-Clave $lineas 'ALTA_AUTOMATICA' '1'
+    Info 'Perfiles: Sistemas y Tecnología entran como superadmin; el resto de Tomás Hnos., como usuario.'
+  }
   if (-not ($lineas -match '^\s*LOG_FILE=')) { $lineas = Set-Clave $lineas 'LOG_FILE' 'logs/servidor.log' }
   if (-not ($lineas -match "^\s*PUERTO=$Puerto\s*$")) { $lineas = Set-Clave $lineas 'PUERTO' "$Puerto" }
   if ($PSBoundParameters.ContainsKey('OracleCliente') -or -not ($lineas -match '^\s*ORACLE_CLIENTE=.+')) { $lineas = Set-Clave $lineas 'ORACLE_CLIENTE' $OracleCliente }
@@ -373,13 +380,13 @@ if ($AdminEmail) {
   }
   $c1 = $null; $c2 = $null
   if (-not $clave) {
-    Aviso "No se creó el administrador. Después: cd `"$ServerDir`"; npm run crear-usuario -- $AdminEmail `"$AdminNombre`" admin"
+    Aviso "No se creó el administrador. Después: cd `"$ServerDir`"; npm run crear-usuario -- $AdminEmail `"$AdminNombre`" superadmin"
   } else {
     $env:CD_PASSWORD = $clave; $clave = $null
     Push-Location $ServerDir
     try {
-      if ((Invoke-Nativo $nodeExe @('scripts/crearUsuario.js', $AdminEmail, $AdminNombre, 'admin')) -ne 0) {
-        Aviso "No se pudo crear el administrador. Después: cd `"$ServerDir`"; npm run crear-usuario -- $AdminEmail `"$AdminNombre`" admin"
+      if ((Invoke-Nativo $nodeExe @('scripts/crearUsuario.js', $AdminEmail, $AdminNombre, 'superadmin')) -ne 0) {
+        Aviso "No se pudo crear el administrador. Después: cd `"$ServerDir`"; npm run crear-usuario -- $AdminEmail `"$AdminNombre`" superadmin"
       }
     } finally { Pop-Location; Remove-Item Env:CD_PASSWORD -ErrorAction SilentlyContinue }
   }
@@ -392,7 +399,7 @@ Paso 'Planilla de exclusiones'
 Push-Location $ServerDir
 try {
   if ((Invoke-Nativo $nodeExe @('scripts/importarExclusiones.js', '--si-vacia')) -ne 0) {
-    Aviso "No se hizo la carga inicial. Cargala desde la app: Sistema > Exclusiones (con un usuario administrador)."
+    Aviso "No se hizo la carga inicial. Cargala desde la app: Sistema > Exclusiones (con un usuario superadmin)."
   }
 } finally { Pop-Location }
 
@@ -587,7 +594,7 @@ Write-Host ''
 if ($baseFinal -match '^https://') {
   Aviso 'Para habilitar el ingreso con Microsoft:'
   Aviso "  1. En Entra (registro de la app → Autenticación → plataforma Web) registrá: $baseFinal/api/auth/entra/callback"
-  Aviso '  2. Entrá como administrador → Sistema → Microsoft (SSO): cargá el Id. de aplicación y el secreto si faltan,'
+  Aviso '  2. Entrá como superadmin → Sistema → Microsoft (SSO): cargá el Id. de aplicación y el secreto si faltan,'
   Aviso '     marcá "Ingreso con Microsoft habilitado" → Guardar.'
 } else {
   Aviso 'Se entra con usuario y contraseña. El ingreso con Microsoft necesita https: cuando haya un nombre DNS,'

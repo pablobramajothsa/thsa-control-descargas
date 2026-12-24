@@ -1,16 +1,18 @@
 /**
- * Alta de un usuario desde la consola (por ejemplo, el primer administrador antes de configurar Microsoft).
- * Uso: npm run crear-usuario -- <email> "<nombre>" <admin|usuario> [contraseña]
+ * Alta de un usuario desde la consola (por ejemplo, el primer superadmin antes de configurar Microsoft).
+ * Uso: npm run crear-usuario -- <email> "<nombre>" <superadmin|usuario> [contraseña]
  * La contraseña también puede venir en la variable CD_PASSWORD (así no queda en el historial de comandos).
  */
 import '../lib/config.js'; // carga server/.env
 import bcrypt from 'bcryptjs';
 import { getDb } from '../db.js';
+import { ROLES } from '../services/roles.js';
 
-const [email, nombre, rol, passArg] = process.argv.slice(2);
+const [email, nombre, rolArg, passArg] = process.argv.slice(2);
+const rol = rolArg === 'admin' ? 'superadmin' : rolArg; // nombre anterior del perfil
 const password = passArg || process.env.CD_PASSWORD || '';
-if (!email || !nombre || !['admin', 'usuario'].includes(rol)) {
-  console.error('Uso: npm run crear-usuario -- <email> "<nombre>" <admin|usuario> [contraseña]');
+if (!email || !nombre || !ROLES.includes(rol)) {
+  console.error('Uso: npm run crear-usuario -- <email> "<nombre>" <superadmin|usuario> [contraseña]');
   process.exit(1);
 }
 if (password && password.length < 10) { console.error('La contraseña tiene que tener al menos 10 caracteres.'); process.exit(1); }
