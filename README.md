@@ -73,7 +73,9 @@ copia del `.env` no sirve en otra máquina. Para cambiar uno, poner el valor nue
 | `JWT_SECRET` | efímero en desarrollo | Clave de las sesiones. **Obligatoria** con `NODE_ENV=production` (el instalador la genera). |
 | `ENTRA_*`, `APP_BASE_URL` | apagado | Ingreso con Microsoft. Se puede cargar desde la app (*Sistema → Microsoft (SSO)*), que tiene prioridad. |
 | `ADMIN_DEPARTAMENTOS` / `ADMIN_EMAILS` | `Sistemas, Tecnología` | Quién tiene el perfil superadmin (departamento de Entra, sin importar acentos ni mayúsculas). |
-| `ALTA_AUTOMATICA` | `1` | `1` = toda persona de Tomás Hnos. que entra con Microsoft queda como usuario (no los invitados externos). `0` = alta a cargo de un superadmin. |
+| `SUPERADMIN_GRUPOS` | — | Grupos de Azure (Id. de objeto) cuyos miembros también son superadmin |
+| `DOMINIOS_ACCESO` | `tomashnos.com.ar` | Dominios de correo de la empresa |
+| `ALTA_AUTOMATICA` | `1` | `1` = toda persona de `DOMINIOS_ACCESO` que entra con Microsoft queda como usuario (no los invitados externos). `0` = alta a cargo de un superadmin. |
 | `LOG_FILE` / `DATA_DIR` | — / `server/data` | Log a archivo (para la tarea programada) y carpeta de la base SQLite. |
 | `ORACLE_DSN` / `ORACLE_ESQUEMA` | `192.168.16.4:1521/BASE` / `SYSADMIN` | Oracle de Algoritmo |
 | `ORACLE_USUARIO` / `ORACLE_CLAVE` | — | Usuario de solo lectura (cifrado) |
@@ -98,16 +100,17 @@ Sigue el **estándar SSO THSA**, con el mismo código que el servidor de ALG COR
 
   | | superadmin | usuario |
   |---|---|---|
-  | Quién | Departamentos Tecnología y Sistemas, o `ADMIN_EMAILS` | El resto |
+  | Quién | Departamentos Tecnología y Sistemas, `SUPERADMIN_GRUPOS` o `ADMIN_EMAILS` | El resto |
   | Resumen, control general, controles, fichas y exportar | Sí | Sí |
   | Recalcular | Sin espera | Cada 2 minutos |
   | Fuentes de datos (bases, tablas, errores) | Sí | No |
   | Exclusiones, usuarios y Microsoft (SSO) | Sí | No |
 
   El límite está en la API, no solo en el menú: al perfil *usuario* no le llegan servidores, tablas ni detalles de error.
-  Hasta la versión 0.4 *superadmin* se llamaba *administrador*; la base se actualiza sola al arrancar.
+  Hasta la versión 0.4 *superadmin* se llamaba *administrador*; la base se actualiza sola al arrancar y, por única vez,
+  enciende el alta automática y suma Tecnología si la instalación venía sin eso.
 - **Alta de usuarios (excepción al estándar)**: el estándar SSO THSA pide que no haya alta automática. En esta app, por
-  decisión de Tecnología, está encendida: toda persona de Tomás Hnos. (cuenta *Member* del inquilino) que entra con
+  decisión de Tecnología, está encendida: toda persona con cuenta `@tomashnos.com.ar` que entra con
   Microsoft queda como *usuario*, y como *superadmin* si su departamento en Entra es Sistemas o Tecnología. Los invitados externos
   del inquilino no entran solos: un superadmin los da de alta en *Sistema → Usuarios*. Se apaga desde
   *Sistema → Microsoft (SSO)* y ahí rige el estándar.

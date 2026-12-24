@@ -28,7 +28,7 @@ import { infoBases } from './lib/bases.js';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const MIN_ENTRE_RECALCULOS_MS = 2 * 60 * 1000;
 
 let resultado = null;      // último cálculo completo

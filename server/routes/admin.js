@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 import { getDb, getConfig, setConfig, auditar } from '../db.js';
 import { requireAuth, requireSuperadmin } from '../middleware/auth.js';
 import { cfg, configurado, activo, faltantes, REDIRECT_URI, buscarEnDirectorio, probarConfiguracion } from '../services/entraId.js';
-import { ROLES, departamentosAdmin, altaAutomatica, rolSugerido } from '../services/roles.js';
+import { ROLES, departamentosAdmin, dominiosAcceso, gruposSuperadmin, altaAutomatica, rolSugerido } from '../services/roles.js';
 
 const router = Router();
 
@@ -33,15 +33,19 @@ function estadoSso() {
     secret_vence: vence,
     dias_para_vencer: vence ? Math.round((new Date(vence + 'T00:00:00Z') - hoy) / 86400000) : null,
     activo: activo(), configurado: configurado(), faltan: faltantes(), redirect_uri: c.baseUrl ? REDIRECT_URI() : null,
-    admin_departamentos: departamentosAdmin().join(', '), alta_automatica: altaAutomatica(),
+    admin_departamentos: departamentosAdmin().join(', '), superadmin_grupos: gruposSuperadmin().join(', '),
+    dominios_acceso: dominiosAcceso().join(', '), alta_automatica: altaAutomatica(),
   };
 }
 
 router.get('/admin/entra-config', requireAuth, requireSuperadmin, (req, res) => res.json(estadoSso()));
 
 router.put('/admin/entra-config', requireAuth, requireSuperadmin, (req, res) => {
-  const { tenant_id, client_id, client_secret, app_base_url, secret_vence, admin_departamentos, alta_automatica, entra_activo } = req.body || {};
+  const { tenant_id, client_id, client_secret, app_base_url, secret_vence, admin_departamentos, superadmin_grupos, dominios_acceso, alta_automatica, entra_activo } = req.body || {};
   const s = (v) => String(v ?? '').trim();
+  const partes = (v) => s(v).split(/[\s,;]+/).filter(Boolean);
+  if (superadmin_grupos !== undefined && !partes(superadmin_grupos).every((g) => GUID.test(g))) return res.status(400).json({ error: 'Los grupos se indican por su Id. de objeto de Azure (un GUID), separados por coma.' });
+  if (dominios_acceso !== undefined && (!partes(dominios_acceso).length || !partes(dominios_acceso).every((d) => /^@?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(d)))) return res.status(400).json({ error: 'Indicá al menos un dominio válido, por ejemplo tomashnos.com.ar.' });
   if (tenant_id !== undefined && s(tenant_id) && !GUID.test(s(tenant_id))) return res.status(400).json({ error: 'El Id. de inquilino tiene que ser un GUID.' });
   if (client_id !== undefined && s(client_id) && !GUID.test(s(client_id))) return res.status(400).json({ error: 'El Id. de aplicación tiene que ser un GUID.' });
   if (app_base_url !== undefined && s(app_base_url)) {
@@ -59,10 +63,12 @@ router.put('/admin/entra-config', requireAuth, requireSuperadmin, (req, res) => 
   if (secret_vence !== undefined) setConfig('entra_secret_vence', s(secret_vence), 'Vencimiento del secreto de Entra ID');
   if (client_secret !== undefined) setConfig('entra_client_secret', s(client_secret), 'Secreto de cliente de Entra ID (secreto)');
   if (admin_departamentos !== undefined) setConfig('admin_departamentos', s(admin_departamentos), 'Departamentos de Entra con perfil superadmin');
+  if (superadmin_grupos !== undefined) setConfig('superadmin_grupos', partes(superadmin_grupos).join(', '), 'Grupos de Azure (Id. de objeto) con perfil superadmin');
+  if (dominios_acceso !== undefined) setConfig('dominios_acceso', partes(dominios_acceso).join(', '), 'Dominios de correo que entran sin alta previa');
   if (entra_activo !== undefined) setConfig('entra_activo', entra_activo ? '1' : '0', 'Ingreso con Microsoft habilitado');
   if (alta_automatica !== undefined) setConfig('alta_automatica', alta_automatica ? '1' : '0', 'Alta automática como usuario al entrar con Microsoft');
   auditar(req.user.email, 'config_sso', {
-    tenant_id, client_id, app_base_url, secret_vence, admin_departamentos, alta_automatica, entra_activo,
+    tenant_id, client_id, app_base_url, secret_vence, admin_departamentos, superadmin_grupos, dominios_acceso, alta_automatica, entra_activo,
     secreto: client_secret === undefined ? 'sin cambios' : (s(client_secret) ? 'cambiado' : 'borrado'),
   });
   res.json(estadoSso());

@@ -40,17 +40,31 @@ function migrarRoles() {
     db.exec(`INSERT INTO usuarios_nueva (${campos.join(', ')})
       SELECT ${campos.map((c) => (c === 'rol' ? "CASE rol WHEN 'admin' THEN 'superadmin' ELSE 'usuario' END" : c)).join(', ')} FROM usuarios`);
     db.exec('DROP TABLE usuarios; ALTER TABLE usuarios_nueva RENAME TO usuarios;');
-    // Todo el equipo de Tecnología es superadmin: también quien ya había entrado como usuario (salvo un perfil fijado a
-    // mano) y aunque la lista de departamentos se haya guardado en la pantalla antes de sumar Tecnología.
-    const esTecnologia = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().includes('tecnologia');
-    const subir = db.prepare("UPDATE usuarios SET rol = 'superadmin' WHERE id = ?");
-    for (const u of db.prepare("SELECT id, departamento FROM usuarios WHERE rol = 'usuario' AND rol_manual = 0").all()) {
-      if (esTecnologia(u.departamento)) subir.run(u.id);
-    }
-    const deptos = db.prepare("SELECT valor FROM config WHERE clave = 'admin_departamentos'").get()?.valor;
-    if (deptos && !esTecnologia(deptos)) db.prepare("UPDATE config SET valor = ? WHERE clave = 'admin_departamentos'").run(`${deptos}, Tecnología`);
   }).immediate();
   console.log('Base actualizada: los administradores pasaron al perfil superadmin.');
+}
+
+/**
+ * Una sola vez, en las instalaciones que ya estaban en uso: enciende el alta automática para todo el dominio y suma
+ * Tecnología a los departamentos superadmin, porque las primeras versiones quedaron configuradas sin las dos cosas.
+ * También sube a quien ya había entrado desde Tecnología (salvo un perfil fijado a mano). Lo que un superadmin cambie
+ * después en la pantalla se respeta.
+ */
+function aplicarAccesoDominio() {
+  const MARCA = 'acceso_dominio_aplicado';
+  if (getConfig(MARCA)) return;
+  const esTecnologia = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().includes('tecnologia');
+  db.transaction(() => {
+    const usuarios = db.prepare('SELECT id, departamento, rol, rol_manual FROM usuarios').all();
+    if (usuarios.length) {
+      setConfig('alta_automatica', '1', 'Alta automática como usuario al entrar con Microsoft');
+      const deptos = getConfig('admin_departamentos') || (process.env.ADMIN_DEPARTAMENTOS || '').trim();
+      if (deptos && !esTecnologia(deptos)) setConfig('admin_departamentos', `${deptos}, Tecnología`, 'Departamentos de Entra con perfil superadmin');
+      const subir = db.prepare("UPDATE usuarios SET rol = 'superadmin' WHERE id = ?");
+      for (const u of usuarios) if (u.rol === 'usuario' && !u.rol_manual && esTecnologia(u.departamento)) subir.run(u.id);
+    }
+    setConfig(MARCA, '1', 'Acceso de todo el dominio y superadmin de Tecnología ya aplicados');
+  }).immediate();
 }
 
 export function getDb() {
@@ -80,6 +94,7 @@ export function getDb() {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS ux_planilla_activa ON planillas_exclusiones(activa) WHERE activa = 1;
   `);
+  aplicarAccesoDominio();
   return db;
 }
 

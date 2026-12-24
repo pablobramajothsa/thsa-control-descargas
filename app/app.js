@@ -659,7 +659,7 @@
       var ssoOk = S.sso && S.sso.configurado;
       cont.innerHTML =
         '<div class="th-kpis cd-mb">' + kpi('Usuarios activos', num(activos), '', null) + kpi('Superadmin', num(admins), '', null) + '</div>' +
-        '<div class="th-alert th-alert--info cd-mb"><svg class="th-icon"><use href="#i-info"/></svg>Con perfil automático, quien es de un departamento configurado en Microsoft (SSO) entra como superadmin, con acceso completo. El resto entra como usuario: ve todo el control, sin fuentes de datos, exclusiones, usuarios ni configuración. Se recalcula en cada ingreso; un perfil fijo no cambia con el departamento.</div>' +
+        '<div class="th-alert th-alert--info cd-mb"><svg class="th-icon"><use href="#i-info"/></svg>Con perfil automático, quien es de un departamento o grupo configurado en Microsoft (SSO) entra como superadmin, con acceso completo. El resto entra como usuario: ve todo el control, sin fuentes de datos, exclusiones, usuarios ni configuración. Se recalcula en cada ingreso; un perfil fijo no cambia con el departamento.</div>' +
         '<div class="th-split"><div class="th-table-wrap"><table class="th-table cd-tabla-admin"><thead><tr><th>Persona</th><th>Departamento</th><th>Perfil</th><th>Regla de perfil</th><th>Estado</th><th>Ingresa con</th><th class="num">Último ingreso con Microsoft</th></tr></thead><tbody>' + filas + '</tbody></table></div>' +
         '<aside class="th-stack">' +
           '<section class="th-card"><div class="th-card__header"><h2 class="th-card__title">Agregar desde Microsoft</h2></div>' +
@@ -829,7 +829,9 @@
           '<label class="th-field"><span class="th-label">Vencimiento del secreto</span><input class="th-input" name="secret_vence" type="date" value="' + esc(c.secret_vence || '') + '"></label>' +
           '<label class="th-field"><span class="th-label">Dirección pública de la app' + org('app_base_url') + '</span><input class="th-input" name="app_base_url" value="' + esc(c.app_base_url) + '" placeholder="https://controldescargas.tomashnos.com.ar"></label></div>' +
         '<label class="th-field"><span class="th-label">Departamentos de Microsoft con perfil superadmin (separados por coma)</span><input class="th-input" name="admin_departamentos" value="' + esc(c.admin_departamentos) + '"></label>' +
-        '<label class="th-check"><input type="checkbox" name="alta_automatica"' + (c.alta_automatica ? ' checked' : '') + '> Dar de alta automáticamente como usuario a cualquier persona de la organización que entre con Microsoft</label>' +
+        '<label class="th-field"><span class="th-label">Grupos de Azure con perfil superadmin (opcional: Id. de objeto, separados por coma)</span><input class="th-input" name="superadmin_grupos" value="' + esc(c.superadmin_grupos) + '" placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false"></label>' +
+        '<label class="th-field"><span class="th-label">Dominios de la empresa (separados por coma)</span><input class="th-input" name="dominios_acceso" value="' + esc(c.dominios_acceso) + '" spellcheck="false"></label>' +
+        '<label class="th-check"><input type="checkbox" name="alta_automatica"' + (c.alta_automatica ? ' checked' : '') + '> Dar acceso a todas las personas de esos dominios, sin alta previa <span class="cd-tenue">(los invitados externos necesitan alta en Usuarios)</span></label>' +
         '<div class="th-toolbar__actions"><button class="th-btn th-btn--primario" type="submit">Guardar</button><button class="th-btn th-btn--secundario" type="button" id="sso-probar">Probar conexión con Microsoft</button></div>' +
         '<div id="sso-prueba"></div></form></section>' +
       '<aside class="th-stack"><section class="th-card"><div class="th-card__header"><h2 class="th-card__title">Estado</h2></div>' +
@@ -842,7 +844,7 @@
     $('#form-sso').addEventListener('submit', function (e) {
       e.preventDefault();
       var f = e.target, body = {};
-      ['tenant_id', 'client_id', 'app_base_url', 'admin_departamentos'].forEach(function (n) {
+      ['tenant_id', 'client_id', 'app_base_url', 'admin_departamentos', 'superadmin_grupos', 'dominios_acceso'].forEach(function (n) {
         if (f[n].value.trim() !== String(c[n] == null ? '' : c[n])) body[n] = f[n].value.trim();
       });
       if (f.secret_vence.value !== (c.secret_vence || '')) body.secret_vence = f.secret_vence.value;

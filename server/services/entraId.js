@@ -145,13 +145,13 @@ export async function validarIdToken(idToken, nonceEsperado) {
 
 export function identidadDe(claims) {
   const email = claims.email || claims.preferred_username || claims.upn || '';
-  return { email: String(email).trim().toLowerCase(), oid: claims.oid || null, nombre: claims.name || null };
+  return { email: String(email).trim().toLowerCase(), usuario: String(claims.preferred_username || '').trim().toLowerCase(), oid: claims.oid || null, nombre: claims.name || null };
 }
 
 /** Departamento y cargo de la persona (Graph /me con el token delegado del login). */
 export async function perfilDeGraph(accessToken) {
   if (!accessToken) return {};
-  const r = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,department,jobTitle,mail,userType', {
+  const r = await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,department,jobTitle,mail,userPrincipalName,userType', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!r.ok) throw new Error(`Graph /me respondió ${r.status}`);
@@ -160,7 +160,22 @@ export async function perfilDeGraph(accessToken) {
     departamento: String(j.department || '').trim(), cargo: String(j.jobTitle || '').trim(), nombre: j.displayName || '',
     // 'Member' = persona de la organización; 'Guest' = invitado externo (proveedor, consultor) agregado al inquilino.
     tipo: String(j.userType || ''),
+    mail: String(j.mail || ''), usuario: String(j.userPrincipalName || ''),
   };
+}
+
+/** Ids. de los grupos de la persona, directos o heredados. Alcanza con User.Read: Graph devuelve solo el id. */
+export async function gruposDeGraph(accessToken) {
+  const ids = [];
+  let url = 'https://graph.microsoft.com/v1.0/me/transitiveMemberOf?$select=id&$top=999';
+  while (url) {
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!r.ok) throw new Error(`Graph /me/transitiveMemberOf respondió ${r.status}`);
+    const j = await r.json();
+    for (const g of j.value || []) ids.push(g.id);
+    url = j['@odata.nextLink'] || null;
+  }
+  return ids;
 }
 
 // ── Directorio (alta de usuarios eligiendo de la empresa, §10) ──────────────

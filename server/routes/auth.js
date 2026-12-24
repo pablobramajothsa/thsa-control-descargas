@@ -6,10 +6,10 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { getDb, auditar } from '../db.js';
 import { firmarSesion, requireAuth } from '../middleware/auth.js';
-import { altaAutomatica, rolSugerido } from '../services/roles.js';
+import { altaAutomatica, esDeLaEmpresa, gruposSuperadmin, rolSugerido } from '../services/roles.js';
 import {
   cfg, configurado, activo, faltantes, urlDeInicio, consumirEstado, canjearCodigo,
-  validarIdToken, identidadDe, perfilDeGraph, rutaLogin,
+  validarIdToken, identidadDe, perfilDeGraph, gruposDeGraph, rutaLogin,
 } from '../services/entraId.js';
 
 const router = Router();
@@ -84,6 +84,12 @@ router.get('/entra/callback', async (req, res) => {
     try { perfil = await perfilDeGraph(tokens.access_token); }
     catch (e) { console.warn('[ENTRA] No se pudo leer el departamento en Graph:', e.message); }
 
+    let grupos = [], gruposLeidos = true;
+    if (gruposSuperadmin().length) {
+      try { grupos = await gruposDeGraph(tokens.access_token); }
+      catch (e) { gruposLeidos = false; console.warn('[ENTRA] No se pudieron leer los grupos en Graph:', e.message); }
+    }
+
     const db = getDb();
     let u = ident.oid ? db.prepare('SELECT * FROM usuarios WHERE entra_oid = ?').get(ident.oid) : null;
     if (!u) {
@@ -92,13 +98,13 @@ router.get('/entra/callback', async (req, res) => {
     }
     if (!u) {
       if (!altaAutomatica()) return volver(res, { error: 'no_habilitado', email: ident.email });
-      // El alta automática es solo para gente de Tomás Hnos.: un invitado externo del inquilino (o alguien de quien
-      // Graph no devolvió el tipo de cuenta) necesita que un superadmin lo dé de alta a mano.
-      if (perfil.tipo !== 'Member') {
-        console.warn(`[ENTRA] Alta automática rechazada para ${ident.email}: tipo de cuenta "${perfil.tipo || 'desconocido'}".`);
+      // El alta automática es para todas las personas del dominio de la empresa. A un invitado externo o a una cuenta de
+      // otro dominio la tiene que dar de alta un superadmin.
+      if (!esDeLaEmpresa(ident, perfil)) {
+        console.warn(`[ENTRA] Alta automática rechazada para ${ident.email}: no es una cuenta del dominio de la empresa (tipo "${perfil.tipo || 'desconocido'}").`);
         return volver(res, { error: 'no_habilitado', email: ident.email });
       }
-      const rol = rolSugerido(perfil.departamento, ident.email);
+      const rol = rolSugerido(perfil.departamento, ident.email, grupos);
       const r = db.prepare(`INSERT INTO usuarios (email, nombre, rol, departamento, entra_oid, alta_origen)
                             VALUES (?, ?, ?, ?, ?, 'automatica')`)
         .run(ident.email, ident.nombre || perfil.nombre || ident.email, rol, perfil.departamento || null, ident.oid);
@@ -110,7 +116,8 @@ router.get('/entra/callback', async (req, res) => {
     // Rol automático: se recalcula con el departamento vigente en cada ingreso, salvo que un
     // superadmin lo haya fijado a mano.
     if (!u.rol_manual && perfil.departamento !== undefined) {
-      const rol = rolSugerido(perfil.departamento, u.email);
+      let rol = rolSugerido(perfil.departamento, u.email, grupos);
+      if (!gruposLeidos && u.rol === 'superadmin') rol = u.rol; // sin saber sus grupos no se le quita el perfil
       db.prepare('UPDATE usuarios SET rol = ?, departamento = ? WHERE id = ?').run(rol, perfil.departamento || null, u.id);
       u.rol = rol;
     }
