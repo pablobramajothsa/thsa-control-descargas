@@ -435,12 +435,18 @@ if ($CuentaServicio) {
 Start-ScheduledTask -TaskName $NombreTarea
 $tareaDetenida = $false
 
+# En un equipo cargado el arranque puede tardar varios minutos: se espera hasta 6.
 $salud = $null
-for ($i = 0; $i -lt 20 -and -not $salud; $i++) {
+$inicio = Get-Date
+$proximoAviso = 30
+while (-not $salud) {
+  $van = [int]((Get-Date) - $inicio).TotalSeconds
+  if ($van -ge 360) { break }
+  if ($van -ge $proximoAviso) { Info "Esperando que arranque el servidor ($van s)..."; $proximoAviso = $van + 30 }
   Start-Sleep -Seconds 1
-  try { $salud = Invoke-RestMethod -Uri "http://localhost:$Puerto/api/salud" -TimeoutSec 3 } catch { $salud = $null }
+  try { $salud = Invoke-RestMethod -Uri "http://localhost:$Puerto/api/salud" -TimeoutSec 5 } catch { $salud = $null }
 }
-if (-not $salud) { throw "El servidor no respondió en http://localhost:$Puerto. Revisá $ServerDir\logs\servidor.log" }
+if (-not $salud) { throw "El servidor no respondió en http://localhost:$Puerto después de 6 minutos. La tarea '$NombreTarea' lo sigue intentando; revisá $ServerDir\logs\servidor.log" }
 Info "Servidor $($salud.version) respondiendo en http://localhost:$Puerto."
 
 # ── 8. Primer cálculo: ¿el servicio lee las bases y la planilla? ─────────────

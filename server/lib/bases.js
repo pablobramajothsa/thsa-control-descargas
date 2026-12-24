@@ -41,6 +41,23 @@ function normalizar(v) {
 
 const normalizarFila = (f) => { for (const k of Object.keys(f)) f[k] = normalizar(f[k]); return f; };
 
+// ---------------------------------------------------------------- cortes de conexión
+
+const CORTES = /ECONNRESET|ETIMEDOUT|EPIPE|PROTOCOL_CONNECTION_LOST|ORA-(03113|03114|03135|12170|12537|12547)|DPI-1080|NJS-50[0-3]/;
+export const esCorte = (e) => CORTES.test(`${e?.code ?? ''} ${e?.message ?? ''}`);
+
+/** Un corte momentáneo de la red o de la base no puede dejar una fuente sin leer: se prueba una vez más. */
+export async function conReintento(consulta, esperaMs = 3000) {
+  try {
+    return await consulta();
+  } catch (e) {
+    if (!esCorte(e)) throw e;
+    console.warn(`Se cortó la conexión con la base (${e.message}): se reintenta.`);
+    await new Promise((r) => setTimeout(r, esperaMs));
+    return consulta();
+  }
+}
+
 // ---------------------------------------------------------------- Oracle (Algoritmo)
 
 let poolOracle = null;
@@ -75,7 +92,9 @@ async function obtenerPoolOracle(cfg) {
   return poolOracle;
 }
 
-export async function consultarOracle(cfg, sql, binds = {}) {
+export const consultarOracle = (cfg, sql, binds = {}) => conReintento(() => leerOracle(cfg, sql, binds));
+
+async function leerOracle(cfg, sql, binds) {
   const pool = await obtenerPoolOracle(cfg);
   const cn = await pool.getConnection();
   try {
@@ -104,7 +123,9 @@ function obtenerPoolMysql(cfg) {
   return poolMysql;
 }
 
-export async function consultarMysql(cfg, sql, params = []) {
+export const consultarMysql = (cfg, sql, params = []) => conReintento(() => leerMysql(cfg, sql, params));
+
+async function leerMysql(cfg, sql, params) {
   const [filas] = await obtenerPoolMysql(cfg).query({ sql, values: params, timeout: cfg.mysql.timeoutMs });
   return filas.map((f) => normalizarFila({ ...f }));
 }

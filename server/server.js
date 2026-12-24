@@ -26,9 +26,10 @@ import { cfg as entraCfg } from './services/entraId.js';
 import { calcularControl, fichaDe } from './lib/control.js';
 import { infoBases } from './lib/bases.js';
 import { gzipSync } from 'node:zlib';
+import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const MIN_ENTRE_RECALCULOS_MS = 2 * 60 * 1000;
 
 let resultado = null;      // último cálculo completo
@@ -94,6 +95,11 @@ function resumenEstado(user) {
   };
 }
 
+// Un error que cierra el proceso tiene que quedar en el registro: como tarea programada no hay consola.
+process.on('uncaughtExceptionMonitor', (e) => {
+  const log = (process.env.LOG_FILE || '').trim();
+  if (log) try { appendFileSync(log, `${new Date().toISOString()} ERROR El servidor se cerró: ${e.stack || e}\n`); } catch { /* queda en la consola */ }
+});
 getDb(); // crea la base y las tablas antes de atender
 const app = express();
 app.disable('x-powered-by');

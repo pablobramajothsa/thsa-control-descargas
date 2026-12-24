@@ -36,7 +36,8 @@ ConvertTo-Json -InputObject @($salida) -Compress`;
   let out;
   try {
     out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
-      input: JSON.stringify(valores), encoding: 'utf8', windowsHide: true, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'],
+      input: JSON.stringify(valores), encoding: 'utf8', windowsHide: true, timeout: 180000, // en un servidor cargado, abrir PowerShell puede demorar minutos
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
   } catch (e) {
     const detalle = String(e.stderr || e.message).split(/\r?\n/).find((l) => l.trim()) || e.message;

@@ -1,6 +1,6 @@
 // Configuración por variables de entorno (archivo server/.env opcional, formato CLAVE=valor).
 
-import { readFileSync, existsSync } from 'node:fs';
+import { appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { descifrarEnLugar } from './secretos.js';
@@ -15,7 +15,14 @@ if (existsSync(archivoEnv)) {
 }
 
 // Usuarios, claves y secretos pueden estar cifrados con DPAPI ("dpapi:…", ver secretos.js y npm run cifrar-env).
-descifrarEnLugar(process.env);
+try {
+  descifrarEnLugar(process.env);
+} catch (e) {
+  // Todavía no arrancó log.js: sin esto, el servidor se cerraría sin dejar rastro en el registro.
+  const log = (process.env.LOG_FILE || '').trim();
+  if (log) try { appendFileSync(log, `${new Date().toISOString()} ERROR No arrancó: ${e.message}\n`); } catch { /* queda en la consola */ }
+  throw e;
+}
 
 const env = (k, def) => process.env[k] ?? def;
 
